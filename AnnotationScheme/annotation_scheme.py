@@ -41,6 +41,7 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 import argparse
+from collections import defaultdict
 from bitarray import bitarray
 import atexit
 import warnings
@@ -83,12 +84,8 @@ object_annotation_info = {
         'end_point': None
     }
 for obj in configs.OBJECT_TO_ANNOTATE.keys():
-    object_segmentations[obj] = {
-        'include_points': [],
-        'exclude_points': [],
-        'start_point': None,
-        'end_point': None
-    }
+    object_segmentations[obj] = []
+    
 # these variables for manually annotator GUI
 next_video = False
 is_drawing = False
@@ -101,135 +98,155 @@ cursor_pos = None            # (x, y) or None
 next_category = False
 
 
+INSTANCE_BLOCK = 1000
+INSTANCE_NEXT  = {cls: configs.OBJECT_TO_ANNOTATE[cls] * INSTANCE_BLOCK
+                  for cls in configs.OBJECT_TO_ANNOTATE}
+# Registry: SAM2 obj_id (instance) -> {"class": <semantic class>, "class_name": None or str}
+INST2CLASS     = {}
 #########################################################
 #                     Helpers                           #
 #########################################################
+
+def _draw_saved_annotations(canvas):
+    """Draw every committed annotation from object_segmentations onto canvas."""
+    for obj, anns in object_segmentations.items():
+        col = configs.OBJECT_COLORS[obj]
+        for ann in anns:
+            sp, ep = ann.get('start_point'), ann.get('end_point')
+            if sp and ep:
+                cv2.rectangle(canvas, tuple(sp), tuple(ep), col, 2)
+            for pt in ann.get('include_points', []):
+                cv2.circle(canvas, tuple(pt), 5, col, -1)
+            for pt in ann.get('exclude_points', []):
+                cv2.circle(canvas, tuple(pt), 5, configs.COLORS['exclude'], -1)
+
+
 def mouse_callback(event, x, y, flags, param):
-    global image_copy, previous_state, clean_state
-    global segment_by_points, active_prompt, cursor_pos, is_drawing
+    global cursor_pos, is_drawing, segment_by_points, object_annotation_info
+    cursor_pos = (x, y)
 
-    # ---------- live lines ------------------------------------
-    temp_image = image_copy.copy()
-    cv2.line(temp_image, (x, 0), (x, temp_image.shape[0]), configs.COLORS['cross_line'], 1)
-    cv2.line(temp_image, (0, y), (temp_image.shape[1], y), configs.COLORS['cross_line'], 1)
-
-    if event in (cv2.EVENT_MOUSEMOVE,
-                 cv2.EVENT_LBUTTONDOWN, cv2.EVENT_RBUTTONDOWN):
-        cursor_pos = (x, y)
-
-    # ---------- LEFT  button down  -----------------------------------
     if event == cv2.EVENT_LBUTTONDOWN:
         if segment_by_points:
-            object_segmentations[active_prompt]['include_points'].append([x, y])
-            cv2.circle(image_copy, (x, y), 5, param[active_prompt], -1)
-            previous_state = image_copy.copy()
+            object_annotation_info['include_points'].append([x, y])
         else:
-            image_copy = previous_state.copy()
-            object_segmentations[active_prompt]['start_point'] = [x, y]
-            is_drawing  = True
+            object_annotation_info['start_point'] = [x, y]
+            object_annotation_info['end_point']   = [x, y]
+            is_drawing = True
 
-    # ---------- RIGHT button down  -----------------------------------
     elif event == cv2.EVENT_RBUTTONDOWN:
         if segment_by_points:
-            object_segmentations[active_prompt]['exclude_points'].append([x, y])
-            cv2.circle(image_copy, (x, y), 5, configs.COLORS['exclude'], -1)
-            previous_state = image_copy.copy()
+            object_annotation_info['exclude_points'].append([x, y])
         else:
-            object_segmentations[active_prompt]['start_point'] = [x, y]
-            is_drawing  = True
+            object_annotation_info['start_point'] = [x, y]
+            object_annotation_info['end_point']   = [x, y]
+            is_drawing = True
 
-    # ---------- mouse move (rectangle preview) ------------------------
     elif event == cv2.EVENT_MOUSEMOVE and is_drawing and not segment_by_points:
-        object_segmentations[active_prompt]['end_point'] = [x, y]
-        cv2.rectangle(temp_image, object_segmentations[active_prompt]['start_point'],
-                       object_segmentations[active_prompt]['end_point'], (0, 255, 0), 2)
+        object_annotation_info['end_point'] = [x, y]
 
-    # ---------- button up  -------------------------------------------
     elif event in (cv2.EVENT_LBUTTONUP, cv2.EVENT_RBUTTONUP):
+        if not segment_by_points and is_drawing:
+            object_annotation_info['end_point'] = [x, y]
         is_drawing = False
-        if not segment_by_points:
-            object_segmentations[active_prompt]['end_point'] = [x, y]
-            cv2.rectangle(image_copy, object_segmentations[active_prompt]['start_point'],
-                          object_segmentations[active_prompt]['end_point'],
-                          param[active_prompt], 2)
-
-    # ---------- refresh window ---------------------------------------
-    cv2.imshow(winname, temp_image)
 
 
 def add_manually_bb(frame_image, frame_tracker_text=''):
-    global winname, image_copy, clean_state, active_prompt, cursor_pos, segment_by_points, previous_state, object_segmentations
+    global winname, segment_by_points, active_prompt, cursor_pos
+    global object_annotation_info, object_segmentations
+
     object_idx = 0
     object_colors = configs.OBJECT_COLORS.copy()
-    # Ask user to choose hand or tool
-    active_prompt = configs.OBJECT_WITH_BB[object_idx]  # tool by default -- BB and segmentation 
-    image_copy = frame_image.copy()  # Create a copy for resetting during drawing
-    clean_state = frame_image.copy()
-    previous_state = image_copy.copy()  # Store the initial state for resetting
+    active_prompt = configs.OBJECT_WITH_BB[object_idx]  # default object
+    base = frame_image.copy()
+    cursor_pos = None
+    is_running = True
+
+    def _finalize_current_prompt():
+        global object_annotation_info
+        if utils.annotation_frame_info(object_annotation_info):
+            payload = dict(object_annotation_info)
+            object_segmentations[active_prompt].append(payload)
+            # reset the working buffer
+            object_annotation_info = {
+                'include_points': [], 'exclude_points': [],
+                'start_point': None, 'end_point': None
+            }
+
     utils.place_window(winname)
-    cv2.imshow(winname, image_copy)
+    cv2.imshow(winname, base)
     cv2.setMouseCallback(winname, mouse_callback, object_colors)
 
-    while True:
-        frame_vis = image_copy.copy()
+    while is_running:
+        frame_vis = base.copy()
+        _draw_saved_annotations(frame_vis)  # all previously confirmed items
 
-        # ---------- live cross-hair and BB ----------
+        # 2) overlay current in-progress (not yet finalized)
+        col = object_colors[active_prompt]
+        sp, ep = object_annotation_info['start_point'], object_annotation_info['end_point']
+        if sp and ep and not segment_by_points:
+            cv2.rectangle(frame_vis, tuple(sp), tuple(ep), col, 2)
+        for pt in object_annotation_info['include_points']:
+            cv2.circle(frame_vis, tuple(pt), 5, col, -1)
+        for pt in object_annotation_info['exclude_points']:
+            cv2.circle(frame_vis, tuple(pt), 5, configs.COLORS['exclude'], -1)
+
+        # 3) crosshair
         if cursor_pos is not None:
-            cx, cy = cursor_pos
-            cv2.line(frame_vis, (cx, 0),  (cx, frame_vis.shape[0]), configs.COLORS['cross_line'], 1)
-            cv2.line(frame_vis, (0,  cy), (frame_vis.shape[1], cy), configs.COLORS['cross_line'], 1)
-        
-        if object_segmentations[active_prompt]['start_point'] is not None:
-            if object_segmentations[active_prompt]['end_point'] is not None:
-                cv2.rectangle(frame_vis, tuple(object_segmentations[active_prompt]['start_point']), tuple(object_segmentations[active_prompt]['end_point']), object_colors[active_prompt], 2)
-            else:
-                cv2.rectangle(frame_vis, tuple(object_segmentations[active_prompt]['start_point']), tuple(cursor_pos), object_colors[active_prompt], 2)
+            x, y = cursor_pos
+            cv2.line(frame_vis, (x, 0), (x, frame_vis.shape[0]), configs.COLORS['cross_line'], 1)
+            cv2.line(frame_vis, (0, y), (frame_vis.shape[1], y), configs.COLORS['cross_line'], 1)
 
-        # --- overlay current mode on a copy so user sees it live
+        # 4) menu panel
         mode_text = active_prompt
-        edit_mode_text = "BB" if not segment_by_points else "Points"
-        menu_lines = [frame_tracker_text,
-                      f"Mode   (press [m] to change):   {mode_text}",
-                      f"Drawing (press [d] to change):  {edit_mode_text}"]
-        utils.draw_menu_panel(frame_vis, menu_lines, 
-                              start_xy=(10, 10),
-                              bg_color=configs.COLORS['panel_color'],
-                              text_color=object_colors[active_prompt],
-                              line_gap=configs.LINE_GAP)
-        cv2.imshow(winname, frame_vis)
+        edit_mode_text = "Points" if segment_by_points else "BB"
+        utils.draw_menu_panel(
+            frame_vis,
+            [frame_tracker_text,
+             f"Mode   (press [m] to change):   {mode_text}",
+             f"Drawing (press [d] to change):  {edit_mode_text}"],
+            start_xy=(10, 10),
+            bg_color=configs.COLORS['panel_color'],
+            text_color=col,
+            line_gap=configs.LINE_GAP
+        )
 
-        key = cv2.waitKey(10) & 0xFF   # 20 ms tick → smooth UI
-        if key in (13, 32):            # Enter or Space → finish
+        cv2.imshow(winname, frame_vis)
+        key = cv2.waitKey(10) & 0xFF
+
+        if key in (13, 32):  # Enter / Space → finish editing this frame
+            _finalize_current_prompt()
             break
-        elif key == ord('m'):
-            active_prompt = list(configs.OBJECT_TO_ANNOTATE.keys())[(object_idx + 1) % len(configs.OBJECT_TO_ANNOTATE)]
-            previous_state = image_copy.copy()
-            object_idx += 1
-            segment_by_points = True  # Points as default
-        elif key == ord('d'):
-            object_segmentations[active_prompt] = {
-                                                    'include_points': [],
-                                                    'exclude_points': [],
-                                                    'start_point': None,
-                                                    'end_point': None
-                                                    }
+
+        elif key == ord('m'):  # switch object
+            _finalize_current_prompt()
+            object_idx = (object_idx + 1) % len(configs.OBJECT_TO_ANNOTATE)
+            active_prompt = list(configs.OBJECT_TO_ANNOTATE.keys())[object_idx]
+
+        elif key == ord('d'):  # toggle drawing mode
+            _finalize_current_prompt()
             segment_by_points = not segment_by_points
-        elif key in (ord('q'), 27):
+
+        elif key in (ord('q'), 27):  # cancel editing
             reset_globals()
             break
-        
+
 
 def reset_globals():
-    global next_video, object_segmentations, segment_by_points, next_category
+    global next_video, object_segmentations, segment_by_points, next_category, object_annotation_info
     next_video = False
     segment_by_points = True
     next_category = False
+    object_annotation_info = {
+        'include_points': [],
+        'exclude_points': [],
+        'start_point': None,
+        'end_point': None
+    }
+
     for obj_id in object_segmentations.keys():
-        for stream in object_segmentations[obj_id].keys():
-            if 'inc' in stream or 'exc' in stream:
-                object_segmentations[obj_id][stream] = []
-            else:
-                object_segmentations[obj_id][stream] = None
+        object_segmentations[obj_id] = []
+       
+
 
 
 def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), milli=0, save_vis=False):
@@ -323,7 +340,7 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
             # utils.save_open_video_names_as_pickles(args._progress_state, path=os.path.join(args.coco_data, 'done_video_names.pkl'), op='save')
             sys.exit()
         
-        elif key in (ord('p'),):          # --------- Previous frame  (need to remove also the annotation from the list)
+        elif key in (ord('p'), 2):          # --------- Previous frame  (need to remove also the annotation from the list)
             frame_idx -= 1
             if frame_idx < 0:
                 frame_idx = 0
@@ -337,55 +354,142 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
             frame_idx += 1
             continue
 
-        elif key in (ord('e'),):          # --------- EDIT BB
+        elif key in (ord('e'),):          # --------- EDIT
             reset_globals()
             frame_tracker_text = f'Frame Tracker: {frame_idx}/{total_frames-1}'
             add_manually_bb(clean_frame_img, frame_tracker_text=frame_tracker_text)
-            if not utils.no_point_selected_by_user(object_segmentations):
-                results = sam_prompt_to_polygons(clean_frame_img, eps=1.5, min_area=10)
-                for obj_name in configs.OBJECT_TO_ANNOTATE.keys():
-                    if obj_name in results and obj_name in configs.OBJECT_WITH_BB:
-                        annotation_results[obj_name]['bb'][f'{frame_idx}'] = results[obj_name]["bbox"]
-                        annotation_results[obj_name]['seg'][f'{frame_idx}'] = results[obj_name]["segs"]
-                    elif obj_name in results and obj_name not in configs.OBJECT_WITH_BB:
-                        annotation_results[obj_name]['seg'][f'{frame_idx}'] = results[obj_name]["segs"]
-                    
-                    else:
-                        args._progress_state[args.vid_name][frame_idx] = False
-                        print(f"   [*] Skipped the {obj_name} annotation of frame {frame_idx}")
-                
+            if utils.no_point_selected_by_user(object_segmentations):
+                cv2.destroyAllWindows()
+                continue
+            # Classes that were actually edited in this pass
+            def _was_edited(cls_name):
+                lst = object_segmentations.get(cls_name, [])
+                return any(utils.annotation_frame_info(a) for a in lst)
+
+            edited_classes = {cls for cls in configs.OBJECT_TO_ANNOTATE.keys() if _was_edited(cls)}
+            edit_res = sam_prompt_to_polygons(clean_frame_img, eps=1.5, min_area=10)
+            # Did we already have anything on this frame (before this edit)?
+            prior_any = False
+            for cls in configs.OBJECT_TO_ANNOTATE.keys():
+                if annotation_results[cls]['bb'].get(f'{frame_idx}') or annotation_results[cls]['seg'].get(f'{frame_idx}'):
+                    prior_any = True
+                    break
+
+            wrote_any = False
+            for cls in edited_classes:
+                # ensure keys exist
+                annotation_results[cls]['bb'].setdefault(f'{frame_idx}', [])
+                annotation_results[cls]['seg'].setdefault(f'{frame_idx}', [])
+
+                # replace that class on this frame with the new result
+                annotation_results[cls]['bb'][f'{frame_idx}'] = []
+                annotation_results[cls]['seg'][f'{frame_idx}'] = []
+
+                inst_list = edit_res.get(cls, [])
+                if not inst_list:
+                    continue
+
+                for inst in inst_list:
+                    segs = inst.get("segs", [])
+                    if segs:
+                        annotation_results[cls]['seg'][f'{frame_idx}'].append(segs)
+                        wrote_any = True
+
+                    if cls in configs.OBJECT_WITH_BB:
+                        bb = inst.get("bbox")  #[[x,y,w,h]]
+                        if bb:
+                            if isinstance(bb, list) and len(bb) and isinstance(bb[0], (list, tuple)):
+                                annotation_results[cls]['bb'][f'{frame_idx}'].extend(bb)
+                            else:
+                                annotation_results[cls]['bb'][f'{frame_idx}'].append(bb)
+                            wrote_any = True
+
+            args._progress_state[args.vid_name][frame_idx] = bool(prior_any or wrote_any)
             cv2.destroyAllWindows()
             continue
 
         elif key == ord('n'):             # ---------  Change category in-GUI
+            def create_highlighted_image(base_img, target_class):
+                """Create spotlight effect - darken background, keep bounding box areas bright"""
+                darkened = base_img.copy()
+                overlay = np.zeros_like(darkened, dtype=np.uint8)
+                cv2.addWeighted(darkened, 0.3, overlay, 0.7, 0, darkened)
+                
+                # Restore bright areas for target class bounding boxes
+                if f'{frame_idx}' in annotation_results[target_class]['bb']:
+                    bbs = annotation_results[target_class]['bb'][f'{frame_idx}']
+                    if bbs and bbs != []:
+                        for bb in bbs:
+                            if isinstance(bb, list) and len(bb) == 4:
+                                x, y, w, h = map(int, map(np.ceil, bb))
+                                darkened[y:y+h, x:x+w] = base_img[y:y+h, x:x+w]
+                                cv2.rectangle(darkened, (x, y), (x + w, y + h), (0, 255, 255), 3)
+                
+                # Draw other objects with dimmed colors
+                for obj_type in configs.OBJECT_TO_ANNOTATE.keys():
+                    if obj_type != target_class and f'{frame_idx}' in annotation_results[obj_type]['bb']:
+                        bbs = annotation_results[obj_type]['bb'].get(f'{frame_idx}', [])
+                        for bb in bbs:
+                            if isinstance(bb, list) and len(bb) == 4:
+                                x, y, w, h = map(int, map(np.ceil, bb))
+                                dim_color = tuple(int(c * 0.5) for c in configs.OBJECT_COLORS[obj_type])
+                                cv2.rectangle(darkened, (x, y), (x + w, y + h), dim_color, 1)
+                    
+                    if f'{frame_idx}' in annotation_results[obj_type]['seg']:
+                        segs = annotation_results[obj_type]['seg'][f'{frame_idx}']
+                        if segs:
+                            dim_color = tuple(int(c * 0.4) for c in configs.OBJECT_COLORS[obj_type])
+                            utils.safe_draw_polygons(darkened, segs, color=dim_color, alpha=0.2)
+                
+                return darkened
+
             image_with_object = orig_frame_img.copy()
-            image_with_classes = image_with_object.copy()
             choose_category = 0
             init_class = configs.OBJECT_WITH_BB[(choose_category) % len(configs.OBJECT_WITH_BB)]
+            
             while True:
-                _, image_with_classes, mapping_id_names, metrics = utils.build_classes_list(image_with_classes, init_class, banner_bounds=(y0, y1))
+                # Create highlighted image
+                highlighted_base = create_highlighted_image(image_with_object, init_class)
+                image_with_classes = highlighted_base.copy()
+                
+                # Filter categories and get display color
+                filtered_categories = utils._filter_categories_by_supercategory(
+                    args.annotations['categories'], init_class
+                )
+                color = configs.OBJECT_COLORS[init_class]
+                
+                # Draw category selection panel
+                metrics = utils._draw_category_selection_panel(
+                    image_with_classes, filtered_categories, init_class, y1, color
+                )
                 cv2.imshow(winname, image_with_classes)
-                user_choice = utils.ask_class(image_with_classes, max_id=len(mapping_id_names), prompt_win=winname,
-                                              panel_metrics=metrics, color=configs.OBJECT_COLORS[init_class])
-                if user_choice == -10:
+                
+                # Get user input
+                user_input = utils._get_category_input(
+                    winname, image_with_classes, filtered_categories, init_class, metrics
+                )
+                
+                if user_input == -10:  # Change category type
                     choose_category += 1
-                    init_class = configs.OBJECT_WITH_BB[choose_category % len(configs.OBJECT_WITH_BB)]
-                    image_with_classes = image_with_object.copy()
+                    available_types = ['TOOL', 'DEVICE']
+                    init_class = available_types[choose_category % len(available_types)]
                     continue
-                if user_choice == -1:  # User pressed Esc or 'q'
+                    
+                if user_input == -1:  # Cancel
                     print("     [!] No category selected. Exiting category selection.")
-                    frame_idx -= 1  
+                    frame_idx -= 1
                     break
-                if user_choice < 0 or user_choice >= len(mapping_id_names):
-                    print("     [!] Invalid class. Please select a valid category.")
-                    continue
+                
+                # Handle category selection
+                if utils._handle_category_selection(
+                    user_input, filtered_categories, init_class, args, annotation_results
+                ):
+                    frame_idx -= 1
+                    break
                 else:
-                    print(f"    [*] Updated category of {init_class} to {mapping_id_names[user_choice]}")
-                    annotation_results[init_class]['bb']['class_name'] = mapping_id_names[user_choice].lower()
-                    frame_idx -= 1 
-                    break
+                    continue
 
-        elif key in (ord('a'), 13, 32):   # ---------  Accept the current BB
+        elif key in (ord('a'), 13, 32, 3):   # ---------  Accept the current BB
             missing_class_name = False
             for obj in annotation_results.keys():
                 if annotation_results[obj]['bb']['class_name'] is None and obj in configs.OBJECT_WITH_BB:
@@ -396,66 +500,68 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
                 continue
             else:
                 im_saved = False
-                for obj_name in annotation_results.keys():
-                    if obj_name in configs.OBJECT_WITH_BB:
-                        # check if have annotations        
-                        if annotation_results[obj_name]['bb'] and f'{frame_idx}' in annotation_results[obj_name]['bb']:
-                            if annotation_results[obj_name]['bb'][f'{frame_idx}']:
-                                _bb = utils.rescale_bbox_x1y1wh(annotation_results[obj_name]['bb'][f"{frame_idx}"][0], (orig_w, orig_h), new_shape)  # assuming always one bb in each frame..
-                                category_id = args.category_mapping_name_to_id[annotation_results[obj_name]['bb']['class_name']] if annotation_results[obj_name]['bb']['class_name'] is not None else None
-                                obji_bb_seg = {
-                                    "id": ann_id,              
-                                    "image_id": img_id,
-                                    "category_id": annotation_results[obj_name]['bb']['class_name'] if annotation_results[obj_name]['bb']['class_name'] is not None else "None",  # for hands -- CHANGE later
-                                    "bbox":_bb,
-                                    "area": _bb[-1] * _bb[-2],
-                                    "iscrowd": 0,
-                                    "segmentation": utils.rescale_polygon(annotation_results[obj_name]['seg'][f'{frame_idx}'], (orig_w, orig_h), new_shape), 
-                                }
-                                frame_info['annotations'].append(obji_bb_seg)
-                                ann_id += 1
-                                args._progress_state[args.vid_name][frame_idx] = True
-                                img_info = {
-                                    "id": img_id,
-                                    "file_name": frame_name,
-                                    "width": new_shape[0],
-                                    "height": new_shape[1]
-                                }
-                                if frame_info['to_save_image'] is None:
-                                    frame_info['to_save_image'] = cv2.resize(to_save_image, dsize=new_shape, interpolation=cv2.INTER_LINEAR)
-                                    frame_info['img_info'] = img_info
-                                    video_stack.append(frame_info)  # add the frame info to the stack
-                                    im_saved = True
-                                
-                                print(f"   [+] {obj_name} bb saved for frame {frame_idx}")
 
-                    elif annotation_results[obj_name]['seg'] and f'{frame_idx}' in annotation_results[obj_name]['seg'] and annotation_results[obj_name]['seg'][f'{frame_idx}']:  # This for hands and any object without segmentatons (assuming always its id is 10)
-                            hand_seg = {
+                for obj_name in annotation_results.keys():
+                    # ---------- classes with bounding boxes ----------
+                    if obj_name in configs.OBJECT_WITH_BB:
+                        bbs = annotation_results[obj_name]['bb'].get(f'{frame_idx}', [])
+                        segs = annotation_results[obj_name]['seg'].get(f'{frame_idx}', [])
+                        if not bbs or not segs:
+                            continue
+
+                        # class name must be chosen before saving
+                        class_name = annotation_results[obj_name]['bb'].get('class_name')
+                        if class_name is None:
+                            print(f"   [!] No category selected for {obj_name}.")
+                            continue
+                        cat_id = args.category_mapping_name_to_id[class_name]
+
+                        for bb, seg in zip(bbs, segs):
+                            _bb = utils.rescale_bbox_x1y1wh(bb, (orig_w, orig_h), new_shape)
+                            obj_ann = {
                                 "id": ann_id,
                                 "image_id": img_id,
-                                "category_id": 10,  # for hands -- CHANGE later  
-                                "bbox":[],
-                                "area": 0,
+                                "category_id": cat_id,
+                                "bbox": _bb,
+                                "area": _bb[-1] * _bb[-2],
                                 "iscrowd": 0,
-                                "segmentation": utils.rescale_polygon(annotation_results[obj_name]['seg'][f'{frame_idx}'], (orig_w, orig_h), new_shape),
+                                "segmentation": utils.rescale_polygon(seg, (orig_w, orig_h), new_shape),
                             }
-                            frame_info['annotations'].append(hand_seg)
+                            frame_info['annotations'].append(obj_ann)
                             ann_id += 1
                             args._progress_state[args.vid_name][frame_idx] = True
-                            if frame_info['to_save_image'] is None:
-                                frame_info['to_save_image'] = cv2.resize(to_save_image, dsize=new_shape, interpolation=cv2.INTER_LINEAR)
-                                frame_info['img_info'] = {
-                                    "id": img_id,
-                                    "file_name": frame_name,
-                                    "width": new_shape[0],
-                                    "height": new_shape[1]
-                                }
-                                video_stack.append(frame_info)
-                                im_saved = True
-                            
-                            print(f"   [+] {obj_name} segmentation saved for frame {frame_idx}")
+                            im_saved = True
 
-                if im_saved:
+                    # ---------- classes without bounding boxes ----------
+                    else:
+                        segs = annotation_results[obj_name]['seg'].get(f'{frame_idx}', [])
+                        if not segs:
+                            continue
+                        for seg in segs:
+                            hand_ann = {
+                                "id": ann_id,
+                                "image_id": img_id,
+                                "category_id": 10,  # TODO: map properly if needed
+                                "bbox": [],
+                                "area": 0,
+                                "iscrowd": 0,
+                                "segmentation": utils.rescale_polygon(seg, (orig_w, orig_h), new_shape),
+                            }
+                            frame_info['annotations'].append(hand_ann)
+                            ann_id += 1
+                            args._progress_state[args.vid_name][frame_idx] = True
+                            im_saved = True
+
+                # save image once if annotations were added
+                if im_saved and frame_info['to_save_image'] is None:
+                    frame_info['to_save_image'] = cv2.resize(to_save_image, dsize=new_shape, interpolation=cv2.INTER_LINEAR)
+                    frame_info['img_info'] = {
+                        "id": img_id,
+                        "file_name": frame_name,
+                        "width": new_shape[0],
+                        "height": new_shape[1]
+                    }
+                    video_stack.append(frame_info)
                     img_id += 1
 
                 if save_vis:
@@ -489,14 +595,12 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
             continue
         frame_idx += 1
 
-
-    # First, ask user if he want to discard annotations
     question_img = orig_frame_img.copy()
     h, w, _ = question_img.shape
     test = "Remove bbs? (y/n)"
-    (tw, th), _ = cv2.getTextSize(test, cv2.FONT_HERSHEY_SIMPLEX, 1.9, 4)
-    cv2.putText(question_img, test, (w//2 - tw//2, h//6), cv2.FONT_HERSHEY_SIMPLEX,
-                1.9, (0, 0, 255), 4, cv2.LINE_AA)
+    (tw, th), _ = cv2.getTextSize(test, cv2.FONT_HERSHEY_DUPLEX, 1.9, 3)
+    cv2.putText(question_img, test, (w//2 - tw//2, h//6), cv2.FONT_HERSHEY_DUPLEX,
+                1.9, (0, 0, 255), 3, cv2.LINE_AA)
 
     utils.place_window(winname, winnsize=configs.winnsize)  # Place the window at the top left corner
     cv2.imshow(winname, question_img)
@@ -509,12 +613,7 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
             cv2.destroyAllWindows()
             break
         elif key in (ord('n'), ord('N')):
-            # add them to annotations.json
-            # utils.add_to_coco(args, images, annotations)
             extend_annotations(video_stack)
-            # args.annotations['images'].extend(images)
-            # args.annotations['annotations'].extend(annotations)
-            # utils.save_coco_annotations(args.annotations, os.path.join(args.coco_data, 'annotations.json'))
             cv2.destroyAllWindows()
             return len(video_stack)
 
@@ -533,69 +632,56 @@ def run_propagation(inference_state):
 
 
 def second_stage(sam_video_predictor, output_frames_path, detected_frame_idx):
-    """
-    Initialise SAM once, add obj-10 (tool) + obj-20 (hand) prompts,
-    then propagate.
-    """
     global object_segmentations
-    # 1) init state on the temp frame folder
+
     inference_state = sam_video_predictor.init_state(video_path=output_frames_path)
-    # TOOL_ID, HAND_ID = 10, 20
+    INST2CLASS = {}  # instance-id registry for later decoding
+    # choose a spacing so ids never collide across classes
+    # e.g., TOOL base 10 -> 1000, 1001, 1002... ; DEVICE base 20 -> 2000, 2001...
+    ID_SPACING = 1000
 
-    for obj, obj_id in configs.OBJECT_TO_ANNOTATE.items():
+    for semantic_cls, base in configs.OBJECT_TO_ANNOTATE.items():
+        for k, ann in enumerate(object_segmentations[semantic_cls]):   # one entry per user instance
+            inst_id = base * ID_SPACING + k
+            INST2CLASS[inst_id] = {'class': semantic_cls, 'idx': k}
 
-        if object_segmentations[obj]['start_point'] and object_segmentations[obj]['end_point']:
-            x1, y1 = object_segmentations[obj]['start_point']
-            x2, y2 = object_segmentations[obj]['end_point']
-            sam_video_predictor.add_new_points_or_box(
-                inference_state=inference_state,
-            frame_idx=detected_frame_idx,
-            obj_id=obj_id,
-            box = [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
-        )
+            # rectangle?
+            if ann['start_point'] and ann['end_point']:
+                x1, y1 = ann['start_point']
+                x2, y2 = ann['end_point']
+                xyxy = [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
+                sam_video_predictor.add_new_points_or_box(
+                    inference_state=inference_state,
+                    frame_idx=detected_frame_idx,
+                    obj_id=inst_id,
+                    box=xyxy
+                )
 
-        if object_segmentations[obj]['include_points']:
-            sam_video_predictor.add_new_points_or_box(
-                inference_state=inference_state,
-                frame_idx=detected_frame_idx,
-                obj_id=obj_id,
-                points=np.array(object_segmentations[obj]['include_points'] +
-                                object_segmentations[obj]['exclude_points'],
-                                dtype=np.float32),
-                labels=np.array([1]*len(object_segmentations[obj]['include_points']) +
-                                [0]*len(object_segmentations[obj]['exclude_points']),
-                                dtype=np.int32)
-            )
+            # points?
+            if ann['include_points']:
+                pts = np.array(ann['include_points'] + ann['exclude_points'], dtype=np.float32)
+                lbl = np.array([1]*len(ann['include_points']) + [0]*len(ann['exclude_points']), dtype=np.int32)
+                sam_video_predictor.add_new_points_or_box(
+                    inference_state=inference_state,
+                    frame_idx=detected_frame_idx,
+                    obj_id=inst_id,
+                    points=pts,
+                    labels=lbl
+                )
 
-    video_segments = run_propagation(inference_state)  
-    return video_segments
+    video_segments = run_propagation(inference_state)   # {frame: {inst_id: mask}}
+    return video_segments, INST2CLASS
 
 
 def sam_prompt_to_polygons(img_bgr, eps=1.5, min_area=10):
-    """
-    Run SAM on Image -- if the user want to edit the bounding box, hand segmentation
-    @param img_bgr: The input image in BGR format
-    @param eps: The epsilon value for polygon approximation
-    @param min_area: The minimum area for a contour to be considered valid
-    """
     global sam_predictor, object_segmentations
-
     sam_predictor.set_image(img_bgr[..., ::-1].copy())
-    H, W = img_bgr.shape[:2]
-    results = {}
 
-    # ------------------------------------------------------- helpers
     def _mask_to_polys(mask):
-        polys = []
-        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL,
-                                   cv2.CHAIN_APPROX_SIMPLE)
-        for c in cnts:
-            if cv2.contourArea(c) < min_area:
-                continue
-            polys.append(c.squeeze(1).tolist())
-        return polys
+        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        return [c.squeeze(1).tolist() for c in cnts if cv2.contourArea(c) >= min_area]
 
-    def _run_sam(box=None, points=None, labels=None):
+    def _run(box=None, points=None, labels=None):
         masks, _, _ = sam_predictor.predict(
             box=np.asarray([box]) if box is not None else None,
             point_coords=np.asarray(points) if points is not None else None,
@@ -603,45 +689,38 @@ def sam_prompt_to_polygons(img_bgr, eps=1.5, min_area=10):
             multimask_output=False)
         return masks[0].astype(np.uint8)
 
-    # -------------------------------------------------------  1. RECTANGLE?
-    for obj_name in configs.OBJECT_TO_ANNOTATE.keys():
-        if object_segmentations[obj_name]['start_point'] and object_segmentations[obj_name]['end_point']:
-            x1, y1 = object_segmentations[obj_name]['start_point']
-            x2, y2 = object_segmentations[obj_name]['end_point']
-            box = [min(x1, x2), min(y1, y2), abs(x2 - x1), abs(y2 - y1)]
-            mask = _run_sam(box=[min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)])
-            results[obj_name] = {"bbox": [box], "segs": _mask_to_polys(mask)}
-            print(f" [*] Detected {obj_name} with bounding box: {len(results[obj_name]['segs'])}")
+    results = {cls: [] for cls in configs.OBJECT_TO_ANNOTATE.keys()}
 
-    # -------------------------------------------------------  2. POINT PROMPTS?
-    for label in configs.OBJECT_TO_ANNOTATE.keys():
-        inc = object_segmentations[label]['include_points']
-        exc = object_segmentations[label]['exclude_points']
-        if not inc and not exc:                 # no clicks -- skip this class
-            continue
+    # rectangles
+    for cls in configs.OBJECT_TO_ANNOTATE.keys():
+        for ann in object_segmentations[cls]:
+            if ann['start_point'] and ann['end_point']:
+                x1, y1 = ann['start_point']; x2, y2 = ann['end_point']
+                mask = _run(box=[min(x1,x2), min(y1,y2), max(x1,x2), max(y1,y2)])
+                entry = {"segs": _mask_to_polys(mask)}
+                ys, xs = np.where(mask)
+                if xs.size and cls in configs.OBJECT_WITH_BB:
+                    entry["bbox"] = [[int(xs.min()), int(ys.min()),
+                                      int(xs.max()-xs.min()), int(ys.max()-ys.min())]]
+                results[cls].append(entry)
 
-        pts = np.array(inc + exc, np.float32)
-        lbl = np.array([1] * len(inc) + [0] * len(exc), np.int32)
-
-        mask = _run_sam(points=pts, labels=lbl)
-        polys = _mask_to_polys(mask)
-
-        entry = {"mask": mask, "segs": polys}
-
-        # ─── only the TOOL class needs a bounding-box ──────────────────
-        if label in configs.OBJECT_WITH_BB:
-            # fastest: bounding box of the binary mask
-            ys, xs = np.where(mask)             # pixel coords where mask == 1
-            if xs.size:                         # guard against empty mask
-                x_min, x_max = xs.min(), xs.max()
-                y_min, y_max = ys.min(), ys.max()
-                entry["bbox"] = [[int(x_min), int(y_min),
-                                int(x_max - x_min), int(y_max - y_min)]]
-
-        results[label] = entry
+    # points
+    for cls in configs.OBJECT_TO_ANNOTATE.keys():
+        for ann in object_segmentations[cls]:
+            inc, exc = ann['include_points'], ann['exclude_points']
+            if not inc and not exc:
+                continue
+            pts = np.array(inc + exc, np.float32)
+            lbl = np.array([1]*len(inc) + [0]*len(exc), np.int32)
+            mask = _run(points=pts, labels=lbl)
+            entry = {"segs": _mask_to_polys(mask)}
+            ys, xs = np.where(mask)
+            if xs.size and cls in configs.OBJECT_WITH_BB:
+                entry["bbox"] = [[int(xs.min()), int(ys.min()),
+                                  int(xs.max()-xs.min()), int(ys.max()-ys.min())]]
+            results[cls].append(entry)
 
     return results
-
 
 #########################################################
 #             Annotation Functionality                  #
@@ -835,6 +914,7 @@ def annotate_video_using_sam(args,
     current_working_file = os.path.join(sub_root_saved_path, 'working_file')  # file that holds n images each time
     os.makedirs(current_working_file, exist_ok=True)
 
+    INST2CLASS_ALL = {}
     combined_video_segments = {}
     success_indices = []
     ask_user = True   # ask if skip current video (SAM2 purpose)n
@@ -900,9 +980,10 @@ def annotate_video_using_sam(args,
             cv2.destroyAllWindows()
             utils.initial_working_dir(frame_paths, frame_names, current_working_file, indcies=indices)
             # update the state:
-            video_segments = second_stage(sam_video_predictor, current_working_file, 0)
+            video_segments, inst2class  = second_stage(sam_video_predictor, current_working_file, 0)
             video_segments = {k + i: v for k, v in video_segments.items()}
             combined_video_segments = {**combined_video_segments, **video_segments}
+            INST2CLASS_ALL.update(inst2class)
             success_indices.append(indices)
 
         # Algorithm step
@@ -911,9 +992,7 @@ def annotate_video_using_sam(args,
 
     cv2.destroyAllWindows()
     # SAVING SAM RESULTS
-    annotation_results = utils.extract_annotations(success_indices,
-                                                               combined_video_segments,
-                                                               format='coco')
+    annotation_results = utils.extract_annotations(success_indices, combined_video_segments, INST2CLASS_ALL, format='coco')
 
     # to ensure the correct annotation, run a preview and edit the one that needed to editted.
     if preview_before_save:
@@ -921,26 +1000,9 @@ def annotate_video_using_sam(args,
 
     
     utils.reset_working_dir(frame_paths, delete_=True)
-    utils.reset_working_dir(current_working_file, delete_=True)  
-    # utils.reset_working_dir(frame_paths, delete_=True)
+    utils.reset_working_dir(current_working_file, delete_=True)
+
     return total_annotated_frames
-
-
-def get_different_from_original(length_, k=100):
-    """
-    When creating the annotations, we save the bbs of the 100 choose frame to annotate with starting index as 0
-    although 0 is not the original starting frame index since we choose a window of size 100 from the whole video timeline
-
-    to get the original index, we need to shift back the window exactly the same way we shifted it to choose 100 frames
-
-    see function utils/get_k_frames()
-    """
-
-    if length_ > k:
-        return (length_ - k) // 2
-
-    return 0
-
 
 ################################################################################################################ START Fix COCO
 
@@ -1005,8 +1067,8 @@ def fix_annotations(args, target_size=(640, 460)):
                                                        orig_width=orig_width, orig_height=orig_height,
                                                        target_size=(orig_width, orig_height))
             instr = "[a/Enter] Accept   [e] Edit BB   [n] Change Category   [q] Quit"
-            cv2.putText(image_display, instr, (10, 30), cv2.FONT_HERSHEY_SIMPLEX,
-                        0.7, (255, 255, 0), 2, cv2.LINE_AA)
+            cv2.putText(image_display, instr, (10, 30), cv2.FONT_HERSHEY_DUPLEX,
+                        0.75, (255, 255, 0), 2, cv2.LINE_AA)
 
             winname = f"Fix Annotations - class: ({orig_width},{orig_height}){configs.category_id_to_name.get(anns['category_id'], 'Unknown')} ({img_idx + 1}/{len(coco['images'])})"
             cv2.imshow(winname, image_display)
@@ -1240,7 +1302,8 @@ def ask_user_for_run_config():
             with open(os.path.join(args.coco_data, 'annotations.json'), 'w') as f:
                 json.dump(args.annotations, f, indent=4)
             args.done_video_names = set()
-        else:  
+        else: 
+            print(f'Loading annotations from {os.path.join(args.coco_data, 'annotations.json')}')
             with open(os.path.join(args.coco_data, 'annotations.json'), 'r') as f:
                 args.annotations = json.load(f)
             

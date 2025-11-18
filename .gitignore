@@ -11,3 +11,10 @@ results_coco_format/*.pkl
 __pycache__/
 *.py[cod]
 demo_data/**/*.MP4
+
+NewMaintenanceDataset_*/
+ANNOTATION_SCHEME_DOCUMENTATION.md
+OPTIMIZATION_RECOMMENDATIONS.md
+
+AnnotationScheme/utils/__pycache__
+AnnotationScheme/utils/__pycache__/*

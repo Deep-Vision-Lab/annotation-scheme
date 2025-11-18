@@ -154,6 +154,11 @@
     },
     {
       "id": 30,
+      "name": "coffe machine",
+      "supercategory": "DEVICE"
+    },
+    {
+      "id": 31,
       "name": "None",
       "supercategory": "DEVICE"
     }

@@ -22,8 +22,182 @@ import time
 import imageio_ffmpeg
 ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
 
+
 #########################################################
-#                  Visualization                        #
+#          Category Selection Helper Functions          #
+#########################################################
+def _filter_categories_by_supercategory(categories, supercategory):
+    """Filter categories by supercategory matching."""
+    filtered = []
+    for cat in categories:
+        cat_super = cat.get('supercategory', 'tool').lower()
+        if cat_super == supercategory.lower():
+            filtered.append(cat)
+    return filtered
+
+
+def _draw_category_selection_panel(image, filtered_categories, init_class, y1, color):
+    """Draw category selection panel with list of categories."""
+    img_h, img_w = image.shape[:2]
+    
+    # Calculate panel dimensions with enhanced font settings
+    margin_x = max(10, int(0.02 * img_w))
+    font = cv2.FONT_HERSHEY_DUPLEX  # Cleaner font than SIMPLEX
+    fscale = max(0.7, min(1.0, 0.8 * (img_w / 1280.0)))  # Slightly larger
+    thick = 2
+    line_gap = 1.5  # More spacing for readability
+    
+    # Build class lines with actual IDs
+    class_lines = [f"[{cat['id']}] {cat['name']}" for cat in sorted(filtered_categories, key=lambda x: x['id'])]
+    class_lines.append("[c] Custom Label (type new name)")
+    
+    # Measure dimensions
+    line_h = 0
+    max_line_w = 0
+    for ln in class_lines:
+        (tw, th), _ = cv2.getTextSize(ln, font, fscale, thick)
+        max_line_w = max(max_line_w, tw)
+        line_h = max(line_h, int(th * 1.2))
+    
+    # Position below banner
+    pad_x, pad_t = 12, 10
+    start_y = y1 + 10
+    available_h = img_h - start_y - 20
+    
+    title = f"Category (press [n] to change):   {init_class}"
+    (title_w, title_h), _ = cv2.getTextSize(title, font, fscale + 0.1, thick)
+    
+    panel_w = min(img_w - 2*margin_x, max(max_line_w, title_w) + 2*pad_x)
+    total_content_h = pad_t + int((len(class_lines) + 1) * line_h * line_gap) + pad_t
+    panel_h = min(total_content_h, available_h)
+    
+    # Draw the panel
+    draw_translucent_panel(image, margin_x, start_y, panel_w, panel_h,
+                                 color=configs.COLORS.get('classes_background', (40, 40, 40)), alpha=0.4)
+    
+    # Draw title with enhanced rendering
+    y = start_y + pad_t + line_h
+    cv2.putText(image, title, (margin_x + 5, int(y)),
+                font, fscale + 0.15, color, thick, cv2.LINE_AA)
+    y += int(line_h * line_gap * 1.3)
+    
+    # Draw class options with enhanced rendering
+    x_left = margin_x + pad_x
+    for i, ln in enumerate(class_lines):
+        if y + line_h > start_y + panel_h - pad_t:
+            break
+        cv2.putText(image, ln, (x_left, int(y)),
+                   font, fscale, (220, 220, 220), thick, cv2.LINE_AA)  # Brighter, thicker
+        y += int(line_h * line_gap)
+    
+    # Calculate prompt position
+    prompt_y = start_y + panel_h + int(line_h * 1.5)
+    if prompt_y + line_h + 10 > img_h:
+        prompt_y = int(line_h * 2)
+    
+    return {
+        'margin_x': margin_x,
+        'prompt_y': prompt_y,
+        'line_h': line_h,
+        'fscale': fscale,
+        'thick': thick
+    }
+
+
+def _get_category_input(winname, image_with_classes, filtered_categories, init_class, metrics):
+    """Get user input for category selection with live prompt."""
+    typed = ""
+    font_input = cv2.FONT_HERSHEY_DUPLEX  # Match panel font
+    margin_x = metrics['margin_x']
+    prompt_y = metrics['prompt_y']
+    line_h = metrics['line_h']
+    fscale = metrics['fscale']
+    thick = metrics['thick']
+    
+    while True:
+        vis = image_with_classes.copy()
+        
+        # Draw semi-transparent background for prompt with better contrast
+        prompt_text = f"Enter category ID or 'c' for custom: {typed or '_'}"
+        prompt_size = cv2.getTextSize(prompt_text, font_input, fscale, thick)[0]
+        prompt_bg_x1 = margin_x - 5
+        prompt_bg_y1 = prompt_y - line_h - 5
+        prompt_bg_x2 = margin_x + prompt_size[0] + 10
+        prompt_bg_y2 = prompt_y + 10
+        
+        overlay = vis.copy()
+        cv2.rectangle(overlay, (prompt_bg_x1, prompt_bg_y1),
+                     (prompt_bg_x2, prompt_bg_y2), (30, 30, 30), -1)  # Darker background
+        cv2.addWeighted(overlay, 0.8, vis, 0.2, 0, vis)  # More opaque
+        
+        cv2.putText(vis, prompt_text, (margin_x, prompt_y),
+                   font_input, fscale, (0, 255, 255), thick, cv2.LINE_AA)
+        cv2.imshow(winname, vis)
+        
+        key_input = cv2.waitKey(0) & 0xFF
+        
+        if key_input in (13, 32):  # Enter/Space - submit
+            if typed.lower() == 'c':
+                return -999  # Custom label marker
+            elif typed.isdigit():
+                typed_id = int(typed)
+                # Verify this category ID exists in filtered categories
+                if any(cat['id'] == typed_id for cat in filtered_categories):
+                    return typed_id
+                else:
+                    print(f"     [!] Invalid category ID {typed_id} for {init_class}")
+                    typed = ""
+                    continue
+            else:
+                typed = ""
+                continue
+        elif key_input in (27, ord('q')):  # Esc/q - cancel
+            return -1
+        elif key_input in (ord('n'), ord('N')):  # Change category type
+            return -10
+        elif key_input in (8, 127):  # Backspace
+            typed = typed[:-1]
+        elif ord('0') <= key_input <= ord('9') or key_input in (ord('c'), ord('C')):
+            typed += chr(key_input)
+
+
+def _handle_category_selection(user_input, filtered_categories, init_class, args, annotation_results):
+    """Handle category selection - create new or use existing category."""
+    if user_input == -999:  # Custom label
+        custom_label = input("\n    Enter custom label name: ").strip()
+        if custom_label:
+            # Create new category with proper ID
+            existing_ids = [cat['id'] for cat in args.annotations['categories']]
+            new_cat_id = max(existing_ids, default=-1) + 1
+            
+            args.annotations['categories'].append({
+                'id': new_cat_id,
+                'name': custom_label,
+                'supercategory': init_class.lower()
+            })
+            args.category_mapping_name_to_id[custom_label.lower()] = new_cat_id
+            
+            # Update the class_name in annotation_results
+            annotation_results[init_class]['bb']['class_name'] = custom_label.lower()
+            print(f"    [*] Added new category: [{new_cat_id}] {custom_label}")
+            return True
+    elif user_input >= 0:
+        # User entered valid category ID
+        selected_cat = next((cat for cat in filtered_categories if cat['id'] == user_input), None)
+        if selected_cat:
+            annotation_results[init_class]['bb']['class_name'] = selected_cat['name'].lower()
+            print(f"    [*] Updated category of {init_class} to [{user_input}] {selected_cat['name']}")
+            return True
+        else:
+            print("     [!] Invalid category ID.")
+            return False
+    else:
+        print("     [!] Invalid selection.")
+        return False
+
+
+#########################################################
+#              Drawing & Visualization                  #
 #########################################################
 def draw_menu_panel(img, lines, *,
                     banner_bounds=None,   # (y_top, y_bottom) from your top menu banner
@@ -42,9 +216,9 @@ def draw_menu_panel(img, lines, *,
     """
     H, W = img.shape[:2]
     if font is None:
-        font = cv2.FONT_HERSHEY_SIMPLEX
+        font = cv2.FONT_HERSHEY_DUPLEX  # Cleaner font
     if font_scale is None:
-        font_scale = max(0.7, min(1.4, 0.9 * (W / 1280.0)))
+        font_scale = max(0.75, min(1.5, 0.95 * (W / 1280.0)))  # Slightly larger
     if margin_x is None:
         margin_x = max(10, int(0.02 * W))
 
@@ -95,9 +269,9 @@ def draw_menu_banner(img, items, frame_idx, total_frames, thickness=2, top=True,
     h, w = img.shape[:2]
     margin_x = max(10, int(0.02 * w))
     margin_y = max(8,  int(0.015 * h))
-    font      = cv2.FONT_HERSHEY_SIMPLEX
-    font_base = 0.8
-    font_scale = max(0.6, min(1.4, font_base * (w / 1280.0)))
+    font      = cv2.FONT_HERSHEY_DUPLEX  # Cleaner font
+    font_base = 0.85  # Slightly larger base
+    font_scale = max(0.7, min(1.5, font_base * (w / 1280.0)))  # Enhanced range
     line_gap   = configs.LINE_GAP
 
     # --- wrap by items (keep exactly 3 spaces between items)
@@ -169,8 +343,8 @@ def build_classes_list(img, init_class, banner_bounds=None,
     if margin_x is None:
         margin_x = max(10, int(0.02 * W))
 
-    font     = cv2.FONT_HERSHEY_SIMPLEX
-    fscale   = max(0.7, min(1.4, 0.9 * (W / 1280.0)))   # initial scale (responsive)
+    font     = cv2.FONT_HERSHEY_DUPLEX  # Cleaner font
+    fscale   = max(0.75, min(1.5, 0.95 * (W / 1280.0)))  # Enhanced scale
     thick    = 2
     line_gap = float(getattr(configs, "LINE_GAP", 1.35))
 
@@ -285,110 +459,65 @@ def ask_class(img, max_id, prompt_win=None, panel_metrics=None,
 
 def safe_draw_polygons(img, polygons, color, alpha=0.4):
     """
-    polygons : list of polygons, where each polygon is a list/ndarray (N, 2)
+    Draw filled polygons robustly.
+
+    Accepts any of:
+      - single polygon:          [[x,y], [x,y], ...]
+      - list of polygons:        [poly1, poly2, ...]
+      - list of instances:       [[polyA1, polyA2], [polyB1], ...]
+      - dicts containing 'segs': {'segs': [poly1, poly2], ...}
     """
+
+    def is_point_like(pt):
+        try:
+            return len(pt) == 2 and np.isscalar(pt[0])
+        except Exception:
+            return False
+
+    def iter_leaf_polys(obj):
+        """Yield leaf polygons as lists of (x,y)."""
+        if obj is None:
+            return
+        # dict with segmentation
+        if isinstance(obj, dict):
+            # common keys you used: 'segs', 'seg', 'polys'
+            for key in ("segs", "seg", "polys"):
+                if key in obj:
+                    yield from iter_leaf_polys(obj[key])
+                    return
+            return
+        # list/tuple/ndarray
+        if isinstance(obj, (list, tuple, np.ndarray)):
+            if len(obj) == 0:
+                return
+            first = obj[0]
+            # a single polygon: [[x,y], [x,y], ...]
+            if is_point_like(first):
+                yield obj
+            else:
+                # list of polygons or list of instances -> recurse
+                for sub in obj:
+                    yield from iter_leaf_polys(sub)
+
     if (
         polygons is None
         or (isinstance(polygons, (list, tuple)) and len(polygons) == 0)
         or (isinstance(polygons, np.ndarray) and polygons.size == 0)
-        ):
+    ):
         return
-
-    # Ensure we always iterate over *individual* polygons
-    if isinstance(polygons, np.ndarray) and polygons.dtype != object:
-        poly_iter = polygons          # homogeneous 3-D array (k, n, 2)
-    else:
-        poly_iter = list(polygons)    # list or ragged ndarray → list copy
-
-    # --- helper inside the function ---
-    def _draw_single(p):
-        p = np.asarray(p, dtype=np.int32).reshape(-1, 2)
-        if p.shape[0] < 3:
-            return                         # skip degenerate polygon
-        p[:, 0] = p[:, 0].clip(0, w-1)
-        p[:, 1] = p[:, 1].clip(0, h-1)
-        cv2.fillPoly(overlay, [p.reshape(-1, 1, 2)], color)
 
     h, w = img.shape[:2]
     overlay = img.copy()
 
-    for poly in poly_iter:
-        # If we still have a “list of polygons”, drill one level deeper
-        if isinstance(poly[0][0], (list, tuple, np.ndarray)):
-            # poly is something like [poly1, poly2, …]
-            for sub in poly:
-                _draw_single(sub)
-        else:
-            _draw_single(poly)
-
-    cv2.addWeighted(overlay, alpha, img, 1-alpha, 0, dst=img)
-  
-
-def visualize_bbs_from_db(tool_bbs, frame_paths, frame_names, diff):
-    #### Visualize for testing::
-    for bb_idx, yolo_bb in tool_bbs.items():
-
-        orig_index = int(bb_idx) + diff
-        frame = cv2.imread(os.path.join(frame_paths, frame_names[orig_index]))
-        h, w = frame.shape[:2]
-        if isinstance(yolo_bb[0], list):
-            yolo_bb = yolo_bb[0]
-        orig_bb = yolo_to_original_bb(yolo_bb, w, h)
-
-        frame_with_bb = draw_bb_from_4p(frame, orig_bb, text=f'{bb_idx} <-> {orig_index}')
-
-        cv2.imshow(f'old bbs', frame_with_bb)
-        cv2.setWindowProperty(f'old bbs', cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
-
-        cv2.waitKey(0)
-        cv2.destroyAllWindows()
-
-
-def show_and_destroy_yolo_res(frame_image, box, indices):
-    yolo_res = draw_bb_from_4p(frame_image, box)
-    cv2.imshow(f'yolo_frame-{indices[0]}', yolo_res)
-    cv2.waitKey(0)
-    cv2.destroyAllWindows()
-
-
-def extract_annotations(success_indices,
-                        combined_video_segments,
-                        format='coco',  # 'coco' or 'yolo'
-                          ):
-    """
-    EDIT -- No need to save each image with bb, only extract bbs as dictionary
-    """
-    success_indices = list(chain.from_iterable(success_indices))
-    results = {obj: {'bb': {}, 'seg': {}} for obj in configs.OBJECT_TO_ANNOTATE.keys()}
-    reversed_objects_to_annotate = {v: k for k, v in configs.OBJECT_TO_ANNOTATE.items()}
-    for out_frame_idx in success_indices:
-        try:
-            for obj in results.keys():  # Initialize empty lists for each frame
-                results[obj]['bb'][f'{out_frame_idx}'] = []
-                results[obj]['seg'][f'{out_frame_idx}'] = []
-                results[obj]['bb']['class_name'] = None
-
-            for out_obj_id, out_mask in combined_video_segments[out_frame_idx].items():
-                out_mask = np.array(out_mask[0]).astype(np.uint8)
-                out_mask = np.stack((out_mask, out_mask, 255 * out_mask), axis=-1)
-                out_obj_name = reversed_objects_to_annotate[out_obj_id]
-                if out_obj_name in configs.OBJECT_WITH_BB:     # With BB
-                    bb_coco, bb_yolo, segs = draw_bb(out_mask, include_bb=True, shape=None)
-                    if format == 'coco' and bb_coco:
-                        results[out_obj_name]['bb'][f'{out_frame_idx}'].append(bb_coco)
-                    elif format == 'yolo' and bb_yolo:
-                        results[out_obj_name]['bb'][f'{out_frame_idx}'].append(bb_yolo)
-                    results[out_obj_name]['seg'][f'{out_frame_idx}'] = segs
-
-                else:                                          # With only segmentations 
-                    _, _, segs = draw_bb(out_mask, include_bb=False, shape=None)
-                    results[out_obj_name]['seg'][f'{out_frame_idx}'] = segs
-
-        except Exception as e:
-            print(f' > utils/visualzie_annotations() - frame: {out_frame_idx} Error: {e}')
+    for poly in iter_leaf_polys(polygons):
+        p = np.asarray(poly, dtype=np.int32).reshape(-1, 2)
+        if p.shape[0] < 3:
             continue
+        p[:, 0] = p[:, 0].clip(0, w-1)
+        p[:, 1] = p[:, 1].clip(0, h-1)
+        cv2.fillPoly(overlay, [p.reshape(-1, 1, 2)], color)
 
-    return results
+    cv2.addWeighted(overlay, alpha, img, 1 - alpha, 0, dst=img)
 
 
 def place_window(winname, winnsize=(1280, 720)):
@@ -399,24 +528,102 @@ def place_window(winname, winnsize=(1280, 720)):
     cv2.resizeWindow(winname, *winnsize)               # Resize once (you can pick any size)
     cv2.moveWindow(winname, 0, 0)
 
+
+def draw_cocoBB_from_annotations(img_np, annotations, category_id_to_name, color=(0, 255, 0), orig_width=224, orig_height=224, target_size=(640, 480)):
+    for ann in annotations:
+        x, y, w, h = ann['bbox']
+        scale_x = target_size[0] / orig_width
+        scale_y = target_size[1] / orig_height
+        x, y, w, h = x * scale_x, y * scale_y, w * scale_x, h * scale_y
+        x1, y1, x2, y2 = int(x), int(y), int(x + w), int(y + h)
+        class_name = category_id_to_name.get(ann['category_id'], "Unknown")
+        cv2.rectangle(img_np, (x1, y1), (x2, y2), (0, 255, 0), 2)
+        cv2.putText(img_np, class_name, (x1, y1 - 5), cv2.FONT_HERSHEY_DUPLEX, 0.65, (0, 255, 0), 2, cv2.LINE_AA)
+    return img_np
+
+
+def draw_cocoBB_from_dict(img_np, annotations, class_name, color=(0, 255, 0), orig_width=224, orig_height=224, target_size=(640, 480)):
+    for ann in annotations:
+        if ann is not None and len(ann) == 4:  # Ensure ann is a valid bbox
+            x, y, w, h = ann
+            scale_x = target_size[0] / orig_width
+            scale_y = target_size[1] / orig_height
+            x, y, w, h = x * scale_x, y * scale_y, w * scale_x, h * scale_y
+            x1, y1, x2, y2 = int(x), int(y), int(x + w), int(y + h)
+            # class_name = category_id_to_name.get(ann['category_id'], "Unknown")
+            cv2.rectangle(img_np, (x1, y1), (x2, y2), color, 2)
+            cv2.putText(img_np, class_name, (x1, y1 - 8), cv2.FONT_HERSHEY_DUPLEX, 0.85, color, 3, cv2.LINE_AA)
+        else:
+            # print(f"Invalid annotation found: {ann}. Skipping drawing.")
+            continue
+    return img_np
+
 #########################################################
 #                    Arithmetics                        #
 #########################################################
+def _combined_coco_box_from_mask(bin_mask):
+    ys, xs = np.where(bin_mask > 0)
+    if xs.size == 0:
+        return None
+    x1, x2 = xs.min(), xs.max()
+    y1, y2 = ys.min(), ys.max()
+    return [int(x1), int(y1), int(x2 - x1), int(y2 - y1)]
 
-def yolo_to_original_bb(yolo_bbox, img_w, img_h):
-    x_center, y_center, w, h = yolo_bbox
-    x_center = x_center * img_w
-    y_center = y_center * img_h
-    w = w * img_w
-    h = h * img_h
 
-    # Calculate coordinates
-    x_min = int(x_center - w / 2)
-    y_min = int(y_center - h / 2)
-    x_max = int(x_center + w / 2)
-    y_max = int(y_center + h / 2)
+def _polys_from_mask(bin_mask, min_area=100):
+    contours, _ = cv2.findContours(bin_mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    polys = []
+    for c in contours:
+        if cv2.contourArea(c) >= min_area:
+            polys.append(c.squeeze(1).tolist())
+    return polys
 
-    return [x_min, y_min, x_max, y_max]
+
+def extract_annotations(success_indices, combined_video_segments, INST2CLASS, format='coco'):
+    """
+    Per-instance decoding using INST2CLASS:
+      results[<semantic>]['bb'][frame]  -> [ [x,y,w,h], ... ] (one per instance)
+      results[<semantic>]['seg'][frame] -> [ poly1, poly2, ... ] (union list per instance)
+    """
+    success_indices = list(chain.from_iterable(success_indices))
+    results = {cls: {'bb': {'class_name': None}, 'seg': {}} for cls in configs.OBJECT_TO_ANNOTATE.keys()}
+    
+    for frame_idx in success_indices:
+        # init per frame
+        for cls in results:
+            results[cls]['bb'].setdefault(f'{frame_idx}', [])
+            results[cls]['seg'].setdefault(f'{frame_idx}', [])
+
+        if frame_idx not in combined_video_segments:
+            continue
+
+        for inst_id, mask_logits in combined_video_segments[frame_idx].items():
+            meta = INST2CLASS.get(inst_id)
+            if not meta:
+                continue
+            semantic = meta['class']
+
+            mask = np.array(mask_logits)
+            if mask.ndim == 3:
+                mask = mask[0]
+            mask = (mask > 0).astype(np.uint8)
+            segs = _polys_from_mask(mask, min_area=100)
+            if segs:
+                results[semantic]['seg'][f'{frame_idx}'].append(segs)
+
+            if semantic in configs.OBJECT_WITH_BB:
+                coco_box = _combined_coco_box_from_mask(mask)
+                if coco_box is not None:
+                    if format == 'coco':
+                        results[semantic]['bb'][f'{frame_idx}'].append(coco_box)
+                    else:  # YOLO normalized
+                        h, w = mask.shape
+                        x, y, ww, hh = coco_box
+                        xc = (x + ww/2.0) / w
+                        yc = (y + hh/2.0) / h
+                        results[semantic]['bb'][f'{frame_idx}'].append([xc, yc, ww/w, hh/h])
+
+    return results
 
 
 def convert_bb_to_yolo_format(bb, w, h):
@@ -519,83 +726,6 @@ def rescale_polygon(poly, orig_size, new_size):
             return [_rescale(sub) for sub in obj]
 
     return _rescale(poly)
-
-
-def draw_bounding_box(image, coord1, coord2, color=(0, 255, 0), thickness=2):
-    # Ensure coordinates are integers
-    x1, y1 = map(int, coord1)
-    x2, y2 = map(int, coord2)
-
-    # Draw the rectangle
-    cv2.rectangle(image, (x1, y1), (x2, y2), color, thickness)
-    return image
-
-
-def draw_bb_from_4p(img, box, text=None, tool_label=None):
-    x1, y1, x2, y2 = map(int, box)
-    cv2.rectangle(img, (x1, y1), (x2, y2), (0, 0, 255), 4)
-    corners = [(x1, y1), (x2, y1), (x1, y2), (x2, y2)]
-    # Draw circles at each corner and display coordinates
-    for i, (x, y) in enumerate(corners):
-        cv2.circle(img, (x, y), 3, (0, 255, 0), -1)  # Draw circle
-        cv2.putText(img, f"({x}, {y})", (x - 20, y - 10) if i < 2 else (x - 20, y + 10), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.4, (0, 0, 0), 2)
-    if text is not None:
-        label_x = (x2 + x1) // 2  # middle of bb width
-        label_y = y1 - 5 if y1 - 5 > 0 else 0 + 5
-        cv2.putText(img, text, (label_x, label_y), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
-
-    return img
-
-
-def draw_bb(out_mask, include_bb=True, shape=None):
-    MIN_AREA = 100
-    out_mask = out_mask[:, :, 0]
-    orig_h, orig_w = out_mask.shape
-    # Apply morphological closing to fill small gaps
-    kernel = np.ones((5, 5), np.uint8)
-    out_mask = cv2.morphologyEx(out_mask, cv2.MORPH_CLOSE, kernel)
-
-    # Find contours in the cleaned mask
-    contours, _ = cv2.findContours(out_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    segs = []
-    if contours:
-        x_min, y_min = float('inf'), float('inf')
-        x_max, y_max = float('-inf'), float('-inf')
-
-        for contour in contours:
-            if cv2.contourArea(contour) < MIN_AREA:
-                continue                   
-
-            segs.append(contour.squeeze(1).tolist())  # Convert contour to list of points
-            x, y, w, h = cv2.boundingRect(contour)
-            x_min = min(x_min, x)
-            y_min = min(y_min, y)
-            x_max = max(x_max, x + w)
-            y_max = max(y_max, y + h)
-        
-        if not include_bb:
-            return _, _, segs
-        combined_x, combined_y = x_min, y_min
-        combined_w, combined_h = x_max - x_min, y_max - y_min
-        
-        bb = [combined_x, combined_y, combined_x+combined_w, combined_y+combined_h]  # [x1, y1, x2, y2] top-left, bottom-down
-        # convert to yolov8 bb format:
-        x_center = ((x_min + x_max) / 2) / orig_w
-        y_center = ((y_min + y_max) / 2) / orig_h
-        width = combined_w / orig_w
-        height = combined_h / orig_h
-        bb_yolo = [x_center, y_center, width, height]
-        if shape is not None:
-            bb_coco = rescale_bbox_x1y1x2y2(bb, (orig_w, orig_h), shape)
-        else:
-            bb_coco = [combined_x, combined_y, combined_w, combined_h]
-            
-        mask_with_combined_bbox = cv2.cvtColor(out_mask, cv2.COLOR_GRAY2BGR)
-        draw_bb_from_4p(mask_with_combined_bbox,
-                        [combined_x, combined_y, combined_x + combined_w, combined_y + combined_h])
-        return bb_coco, bb_yolo, segs
-    return [], [], []
 
 
 class Timer:
@@ -704,192 +834,10 @@ def get_annotations_for_image(coco, image_id):
     return [ann for ann in coco["annotations"] if ann["image_id"] == image_id]
 
 
-def draw_cocoBB_from_annotations(img_np, annotations, category_id_to_name, color=(0, 255, 0), orig_width=224, orig_height=224, target_size=(640, 480)):
-    for ann in annotations:
-        x, y, w, h = ann['bbox']
-        scale_x = target_size[0] / orig_width
-        scale_y = target_size[1] / orig_height
-        x, y, w, h = x * scale_x, y * scale_y, w * scale_x, h * scale_y
-        x1, y1, x2, y2 = int(x), int(y), int(x + w), int(y + h)
-        class_name = category_id_to_name.get(ann['category_id'], "Unknown")
-        cv2.rectangle(img_np, (x1, y1), (x2, y2), (0, 255, 0), 2)
-        cv2.putText(img_np, class_name, (x1, y1 - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
-    return img_np
-
-
-def draw_cocoBB_from_dict(img_np, annotations, class_name, color=(0, 255, 0), orig_width=224, orig_height=224, target_size=(640, 480)):
-    for ann in annotations:
-        if ann is not None and len(ann) == 4:  # Ensure ann is a valid bbox
-            x, y, w, h = ann
-            scale_x = target_size[0] / orig_width
-            scale_y = target_size[1] / orig_height
-            x, y, w, h = x * scale_x, y * scale_y, w * scale_x, h * scale_y
-            x1, y1, x2, y2 = int(x), int(y), int(x + w), int(y + h)
-            # class_name = category_id_to_name.get(ann['category_id'], "Unknown")
-            cv2.rectangle(img_np, (x1, y1), (x2, y2), color, 2)
-            cv2.putText(img_np, class_name, (x1, y1 - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
-        else:
-            # print(f"Invalid annotation found: {ann}. Skipping drawing.")
-            continue
-    return img_np
-
-
-def delete_annotation(coco_data, id_to_remove):
-    """
-    Delete an annotation by its ID from the COCO dataset.
-
-    @param coco_data: dict loaded from COCO annotation JSON
-    @param id_to_remove: int, ID of the annotation to delete
-    """
-    image_id = None
-    new_images = []
-    for img in coco_data["images"]:
-        if img["id"] == id_to_remove:
-            image_id = img["id"]
-        else:
-            new_images.append(img)
-    coco_data["images"] = new_images
-
-    # Remove all annotations with that image_id
-    if image_id is not None:
-        coco_data["annotations"] = [ann for ann in coco_data["annotations"] if ann["image_id"] != image_id]
-
-    return coco_data
-
-
-def update_annotation_bbox(coco_data, image_id, new_bboxes):
-    """
-    Replace all bounding boxes for a given image_id with new ones.
-
-    @param coco_data: dict loaded from COCO annotation JSON
-    @param image_id: int, ID of the image to update
-    @param new_bboxes: list of dicts, each containing 'category_id' and 'bbox
-
-    """
-    # Remove old bboxes for this image
-    coco_data["annotations"] = [ann for ann in coco_data["annotations"] if ann["image_id"] != image_id]
-
-    # Add new bboxes
-    next_ann_id = max([ann["id"] for ann in coco_data["annotations"]], default=0) + 1
-    for new_ann in new_bboxes:
-        coco_data["annotations"].append({
-            "id": next_ann_id,
-            "image_id": image_id,
-            "category_id": new_ann["category_id"],
-            "bbox": new_ann["bbox"],
-            "area": new_ann["bbox"][2] * new_ann["bbox"][3],
-            "iscrowd": 0
-        })
-        next_ann_id += 1
-
-
-def merge_images_to_coco(args, new_images, new_annotations, save_as=None):
-    """
-    Merge new_images, new_annotations into an in-memory COCO dict
-    
-    Pay attention, the file_name as follows -- vidname_numericNumber.jpg
-
-    @param args: An object containing the COCO dataset path and annotations.
-    @param new_images: List of new images to add.
-    @param new_annotations: List of new annotations to add.
-    """
-    # --------------------------------------- current maxima
-    img_ids  = [img["id"] for img in args.annotations["images"]]
-    ann_ids  = [ann["id"] for ann in args.annotations["annotations"]]
-    max_img_id  = max(img_ids,  default=0)
-    max_ann_id  = max(ann_ids,  default=0)
-
-    # last numeric file name assuming file name as follows -- vidname_numericNumber.jpg
-    def numeric_part(fname):
-        return int(fname.split('_')[-1].split('.')[0]) if fname.split('_')[-1].split('.')[0].isdigit() else None
-
-    numeric_names = [numeric_part(img["file_name"]) for img in args.annotations["images"]]
-    numeric_names = [n for n in numeric_names if n is not None]
-    max_name_num  = max(numeric_names, default=0)
-    pad = 5#len(os.path.splitext(args.annotations["images"][-1]["file_name"])[0]) if args.annotations.get("images") else 0
-
-    # --------------------------------------- id / name remapping
-    id_map = {}
-    fixed_images = []
-    for offset, img in enumerate(new_images, start=1):
-        new_id = max_img_id + offset
-        id_map[img["id"]] = new_id
-        
-        old_fname = img["file_name"]
-        video_name = old_fname.split('_')[0]
-        seq_num  = max_name_num + offset
-        ext      = os.path.splitext(img["file_name"])[1] or ".jpg"
-        new_name = f"{video_name}_{seq_num:0{pad}d}{ext}"
-        # --- rename file on disk ----------------------------------------
-        src = os.path.join(args.coco_data, 'images', old_fname)
-        dst = os.path.join(args.coco_data, 'images', new_name)
-        if os.path.exists(src):
-            shutil.move(src, dst)          # rename / move
-        else:
-            print(f" File not found: {src} (skipped renaming)")
-
-        img_fix = deepcopy(img)
-        img_fix["id"] = new_id
-        img_fix["file_name"] = new_name
-        fixed_images.append(img_fix)
-
-    fixed_annos = []
-    for offset, ann in enumerate(new_annotations, start=1):
-        ann_fix = deepcopy(ann)
-        ann_fix["id"] = max_ann_id + offset
-        ann_fix["image_id"] = id_map[ann["image_id"]]
-        fixed_annos.append(ann_fix)
-
-    # --------------------------------------- extend
-    args.annotations.setdefault("images", []).extend(fixed_images)
-    args.annotations.setdefault("annotations", []).extend(fixed_annos)
-
-    with open(os.path.join(args.coco_data, 'annotations.json'), "w", encoding="utf-8") as f:
-        json.dump(args.annotations, f, indent=2, ensure_ascii=False)
-
-
-def save_as_coco_format(image, frame_idx, bb_coco, args):
-    """
-    Save a single image and its corresponding bounding box in COCO format.
-    @param image: The image to save.
-    @param frame_idx: The index of the frame (used for naming).
-    @param bb_coco: The bounding box in COCO format [x_min, y_min, width, height].
-    @param args: An object containing the COCO dataset path and annotations.
-    """
-    img_id = f"{args.vid_name}_{frame_idx:05d}"
-    cv2.imwrite(os.path.join(args.coco_data, 'images', f'{img_id}.jpg'), cv2.resize(image, dsize=args.new_shape, interpolation=cv2.INTER_LINEAR))
-    id_ = len(args.annotations['images'])
-    args.annotations['images'].append({
-                        'file_name': f'{img_id}.jpg',
-                        'height': args.new_shape[1],
-                        'width': args.new_shape[0],
-                        'id': id_
-                    })
-
-    args.annotations['annotations'].append({
-        'image_id': id_,
-        'category_id': args.curr_tool_id,
-        'bbox': bb_coco,
-        'area': bb_coco[2] * bb_coco[3],
-        'iscrowd': 0,
-        'id': id_
-    })
-
-    # update on real time:
-    with open(os.path.join(args.coco_data, "annotations.json"), "w") as f:
-        json.dump(args.annotations, f, indent=4)
-
 
 #########################################################
 #                   Scheme Helpers                      #
 #########################################################
-def check_existence(file_path):
-    if not os.path.exists(file_path):
-        print(f"File not found: {file_path}")
-        return False
-    return True
-
-
 def video_to_frames(video_path, output_path):
     """
     Extract all frames from the given video and save them as .jpg images
@@ -938,7 +886,7 @@ def video_to_frames_slow(video_path, output_path):
     success, frame = cap.read()
     while success:
         filename = os.path.join(output_path, f"{frame_idx:05d}.jpg")
-        # if frame_idx % 3 == 0:
+        if frame_idx > 300: break
         cv2.imwrite(filename, frame)
         frame_idx += 1
         pbar.update(1)
@@ -999,24 +947,6 @@ def ensure_bitset(state, video_name, n_frames):
     return state[video_name]
 
 
-def select_random_indices(indices, total=20):
-    """
-    Selects 20 random indices from the given list, ensuring the first and last indices are included.
-    :param indices: A list of indices (all >= 50).
-    :param total: total indices to select
-    :return list: A list of $total selected indices.
-    """
-    if len(indices) < total:
-        return indices
-
-    first, last = indices[0], indices[-1]  # Ensure first and last indices are included
-    middle_indices = indices[1:-1]  # Exclude first and last for random selection
-    selected_middle = random.sample(middle_indices, total - 2)
-    selected_indices = [first] + selected_middle + [last]
-
-    return sorted(selected_indices)
-
-
 def get_k_frames(frame_names, k=100, dist=None):
     # choose only k frames to annotate (no need to annotate all frames)
     if len(frame_names) > k:
@@ -1065,18 +995,26 @@ def suppress_output():
             sys.stderr = old_stderr
 
 
+def annotation_frame_info(annotation_info):
+
+    if annotation_info['include_points'] or annotation_info['exclude_points']:
+        return True
+    
+    if annotation_info['start_point']:
+        return True
+    
+    return False
+
+
 def no_point_selected_by_user(point_prompts=None):
 
     if point_prompts == None:
         return True
 
     for obj_id, streams in point_prompts.items():
-        for stream in streams.keys():
-            if 'inc' in stream or 'exc' in stream:
-                if streams[stream] != []:
-                    return False
-            else:
-                if streams[stream] is not None:
+        if len(point_prompts[obj_id]) > 0:
+            for annotation in point_prompts[obj_id]:
+                if annotation_frame_info(annotation):
                     return False
     
     return True
@@ -1096,7 +1034,22 @@ def _yes_no(prompt, default=False):
         if 'n' in ans.lower():
             return False
         print("  ➜ Please answer with y / n")
+
     
+def get_different_from_original(length_, k=100):
+    """
+    When creating the annotations, we save the bbs of the 100 choose frame to annotate with starting index as 0
+    although 0 is not the original starting frame index since we choose a window of size 100 from the whole video timeline
+
+    to get the original index, we need to shift back the window exactly the same way we shifted it to choose 100 frames
+
+    see function utils/get_k_frames()
+    """
+
+    if length_ > k:
+        return (length_ - k) // 2
+
+    return 0    
 #########################################################
 #               FILES Functionality                  #
 #########################################################
