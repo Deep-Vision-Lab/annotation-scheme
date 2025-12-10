@@ -18,3 +18,7 @@ OPTIMIZATION_RECOMMENDATIONS.md
 
 AnnotationScheme/utils/__pycache__
 AnnotationScheme/utils/__pycache__/*
+AnnotationScheme/sam-3d-objects/
+AnnotationScheme/sam-3d-objects/*
+
+AnnotationScheme/utils/__pycache__/*

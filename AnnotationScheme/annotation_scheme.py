@@ -291,26 +291,33 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
 
         # -------------------------------------------------- check first if the frame is already annotated
         total_obj_annotated = 0
-        for obj, _ in configs.OBJECT_TO_ANNOTATE.items():
+        tmp_frame = orig_frame_img.copy()
+
+        for tmp_idx, (obj, _) in enumerate(configs.OBJECT_TO_ANNOTATE.items()):
             if f'{frame_idx}' in annotation_results[obj]['bb']:
                 if 'class_name' in annotation_results[obj]['bb'] and annotation_results[obj]['bb']['class_name'] is not None:
                     class_name = annotation_results[obj]['bb']['class_name']
                 else:
                     class_name = 'unknown'
                     annotation_results[obj]['bb']['class_name'] = None
-                
+
+                if f'{frame_idx}' in annotation_results[obj]['seg'] and annotation_results[obj]['seg'][f'{frame_idx}']:
+
+                    utils.safe_draw_polygons(tmp_frame, annotation_results[obj]['seg'][f'{frame_idx}'], color=configs.OBJECT_COLORS[obj], alpha=0.4)
+                    utils.safe_draw_polygons(orig_frame_img, annotation_results[obj]['seg'][f'{frame_idx}'], color=configs.OBJECT_COLORS[obj], alpha=0.4)
+                    
+                    total_obj_annotated += 1
+                    cv2.imwrite(f'result_only_seg_{frame_idx}_{tmp_idx}.png', tmp_frame)                    
                 if annotation_results[obj]['bb'][f'{frame_idx}'] != []:
-                    # draw the bounding box
                     orig_frame_img = utils.draw_cocoBB_from_dict(orig_frame_img.copy(), annotation_results[obj]['bb'][f'{frame_idx}'],
                                                                 class_name,
                                                                 color=configs.OBJECT_COLORS[obj],
                                                                 orig_width=orig_w, orig_height=orig_h,
                                                                 target_size=(orig_w, orig_h)
                                                                 )
+                    cv2.imwrite(f'result_only_bb_{frame_idx}_{tmp_idx}.png', orig_frame_img) 
                     total_obj_annotated += 1   
-            if f'{frame_idx}' in annotation_results[obj]['seg'] and annotation_results[obj]['seg'][f'{frame_idx}']:
-                utils.safe_draw_polygons(orig_frame_img, annotation_results[obj]['seg'][f'{frame_idx}'], color=configs.OBJECT_COLORS[obj], alpha=0.4)
-                total_obj_annotated += 1
+            
             
         if total_obj_annotated == 0:
             # if no annotations, then skip this frame
@@ -1174,11 +1181,16 @@ def annotator(args, fixer=False):
         tool_categories = [tool_cat for tool_cat in os.listdir(args.directory_path) if '.DS_' not in tool_cat ]#and tool_cat in configs.CATEGORIES]
         np.random.shuffle(tool_categories)
         for tool_category in tool_categories:
+            if not os.path.isdir(os.path.join(args.directory_path, tool_category)) or 'annot' in tool_category.lower():
+                print(f' > Skipping {tool_category} as it is not a directory')
+                continue
+                             
             # if tool_category not in ['Screw']:
             #     print(f' > Skipping {tool_category} as it is not in the supported categories')
             #     continue
             print(f'Annotating {tool_category} videos')
             args.curr_tool_id = args.category_id_mapping[tool_category] if tool_category in args.category_id_mapping else -1
+            videos = []
             videos = [vid for vid in os.listdir(os.path.join(args.directory_path, tool_category)) if vid.endswith(('.mp4', '.MP4', '.mov'))]
             np.random.shuffle(videos)
             args.category = tool_category
