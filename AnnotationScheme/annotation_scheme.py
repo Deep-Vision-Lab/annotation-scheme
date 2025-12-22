@@ -291,31 +291,28 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
 
         # -------------------------------------------------- check first if the frame is already annotated
         total_obj_annotated = 0
-        tmp_frame = orig_frame_img.copy()
 
         for tmp_idx, (obj, _) in enumerate(configs.OBJECT_TO_ANNOTATE.items()):
             if f'{frame_idx}' in annotation_results[obj]['bb']:
-                if 'class_name' in annotation_results[obj]['bb'] and annotation_results[obj]['bb']['class_name'] is not None:
-                    class_name = annotation_results[obj]['bb']['class_name']
-                else:
-                    class_name = 'unknown'
-                    annotation_results[obj]['bb']['class_name'] = None
-
+                # Get class names for each BB instance (stored once for all frames)
+                class_names = annotation_results[obj]['bb'].get('class_names', [])
+                bbs = annotation_results[obj]['bb'][f'{frame_idx}']
+                
+                # Draw segmentations if available
                 if f'{frame_idx}' in annotation_results[obj]['seg'] and annotation_results[obj]['seg'][f'{frame_idx}']:
-
-                    utils.safe_draw_polygons(tmp_frame, annotation_results[obj]['seg'][f'{frame_idx}'], color=configs.OBJECT_COLORS[obj], alpha=0.4)
                     utils.safe_draw_polygons(orig_frame_img, annotation_results[obj]['seg'][f'{frame_idx}'], color=configs.OBJECT_COLORS[obj], alpha=0.4)
-                    
                     total_obj_annotated += 1
-                    cv2.imwrite(f'result_only_seg_{frame_idx}_{tmp_idx}.png', tmp_frame)                    
-                if annotation_results[obj]['bb'][f'{frame_idx}'] != []:
-                    orig_frame_img = utils.draw_cocoBB_from_dict(orig_frame_img.copy(), annotation_results[obj]['bb'][f'{frame_idx}'],
-                                                                class_name,
-                                                                color=configs.OBJECT_COLORS[obj],
-                                                                orig_width=orig_w, orig_height=orig_h,
-                                                                target_size=(orig_w, orig_h)
-                                                                )
-                    cv2.imwrite(f'result_only_bb_{frame_idx}_{tmp_idx}.png', orig_frame_img) 
+                
+                # Draw each BB with its corresponding class name
+                if bbs and bbs != []:
+                    for bb_idx, bb in enumerate(bbs):
+                        class_name = class_names[bb_idx] if bb_idx < len(class_names) and class_names[bb_idx] else 'unknown'
+                        orig_frame_img = utils.draw_cocoBB_from_dict(orig_frame_img.copy(), [bb],
+                                                                    class_name,
+                                                                    color=configs.OBJECT_COLORS[obj],
+                                                                    orig_width=orig_w, orig_height=orig_h,
+                                                                    target_size=(orig_w, orig_h)
+                                                                    )
                     total_obj_annotated += 1   
             
             
@@ -416,8 +413,14 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
             continue
 
         elif key == ord('n'):             # ---------  Change category in-GUI
-            def create_highlighted_image(base_img, target_class):
-                """Create spotlight effect - darken background, keep bounding box areas bright"""
+            def create_highlighted_image(base_img, target_class, highlight_bb_idx=None):
+                """Create spotlight effect - darken background, keep bounding box areas bright
+                
+                Args:
+                    base_img: Base image to process
+                    target_class: The class type (TOOL/DEVICE) to highlight
+                    highlight_bb_idx: If provided, only highlight this specific BB index, otherwise highlight all
+                """
                 darkened = base_img.copy()
                 overlay = np.zeros_like(darkened, dtype=np.uint8)
                 cv2.addWeighted(darkened, 0.3, overlay, 0.7, 0, darkened)
@@ -426,21 +429,34 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
                 if f'{frame_idx}' in annotation_results[target_class]['bb']:
                     bbs = annotation_results[target_class]['bb'][f'{frame_idx}']
                     if bbs and bbs != []:
-                        for bb in bbs:
+                        for idx, bb in enumerate(bbs):
                             if isinstance(bb, list) and len(bb) == 4:
                                 x, y, w, h = map(int, map(np.ceil, bb))
-                                darkened[y:y+h, x:x+w] = base_img[y:y+h, x:x+w]
-                                cv2.rectangle(darkened, (x, y), (x + w, y + h), (0, 255, 255), 3)
+                                # Only highlight the specific BB if index is provided
+                                if highlight_bb_idx is None or idx == highlight_bb_idx:
+                                    darkened[y:y+h, x:x+w] = base_img[y:y+h, x:x+w]
+                                    cv2.rectangle(darkened, (x, y), (x + w, y + h), (0, 255, 255), 3)
+                                    # Draw index number on the BB
+                                    cv2.putText(darkened, f"#{idx+1}", (x+5, y+25), 
+                                              cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+                                else:
+                                    # Slightly highlight other BBs of same class
+                                    dim_color = tuple(int(c * 0.6) for c in (0, 255, 255))
+                                    cv2.rectangle(darkened, (x, y), (x + w, y + h), dim_color, 1)
+                                    cv2.putText(darkened, f"#{idx+1}", (x+5, y+25), 
+                                              cv2.FONT_HERSHEY_SIMPLEX, 0.6, dim_color, 1)
                 
                 # Draw other objects with dimmed colors
                 for obj_type in configs.OBJECT_TO_ANNOTATE.keys():
                     if obj_type != target_class and f'{frame_idx}' in annotation_results[obj_type]['bb']:
                         bbs = annotation_results[obj_type]['bb'].get(f'{frame_idx}', [])
-                        for bb in bbs:
+                        for idx, bb in enumerate(bbs):
                             if isinstance(bb, list) and len(bb) == 4:
                                 x, y, w, h = map(int, map(np.ceil, bb))
                                 dim_color = tuple(int(c * 0.5) for c in configs.OBJECT_COLORS[obj_type])
                                 cv2.rectangle(darkened, (x, y), (x + w, y + h), dim_color, 1)
+                                cv2.putText(darkened, f"#{idx+1}", (x+5, y+25), 
+                                          cv2.FONT_HERSHEY_SIMPLEX, 0.5, dim_color, 1)
                     
                     if f'{frame_idx}' in annotation_results[obj_type]['seg']:
                         segs = annotation_results[obj_type]['seg'][f'{frame_idx}']
@@ -450,59 +466,122 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
                 
                 return darkened
 
+            # Initialize class name tracking - ONCE per object type (not per frame)
+            # Find the first frame with BBs to determine instance count
+            for obj_type in configs.OBJECT_WITH_BB:
+                if 'class_names' not in annotation_results[obj_type]['bb']:
+                    # Find first frame with BBs to get instance count
+                    num_instances = 0
+                    for fid in annotation_results[obj_type]['bb'].keys():
+                        if fid != 'class_names' and isinstance(annotation_results[obj_type]['bb'][fid], list):
+                            bbs = annotation_results[obj_type]['bb'][fid]
+                            if bbs and bbs != []:
+                                num_instances = max(num_instances, len(bbs))
+                    
+                    if num_instances > 0:
+                        # Initialize class_names as a list (one per instance, applies to ALL frames)
+                        annotation_results[obj_type]['bb']['class_names'] = [None] * num_instances
+
             image_with_object = orig_frame_img.copy()
-            choose_category = 0
-            init_class = configs.OBJECT_WITH_BB[(choose_category) % len(configs.OBJECT_WITH_BB)]
             
-            while True:
-                # Create highlighted image
-                highlighted_base = create_highlighted_image(image_with_object, init_class)
-                image_with_classes = highlighted_base.copy()
-                
-                # Filter categories and get display color
-                filtered_categories = utils._filter_categories_by_supercategory(
-                    args.annotations['categories'], init_class
-                )
-                color = configs.OBJECT_COLORS[init_class]
-                
-                # Draw category selection panel
-                metrics = utils._draw_category_selection_panel(
-                    image_with_classes, filtered_categories, init_class, y1, color
-                )
-                cv2.imshow(winname, image_with_classes)
-                
-                # Get user input
-                user_input = utils._get_category_input(
-                    winname, image_with_classes, filtered_categories, init_class, metrics
-                )
-                
-                if user_input == -10:  # Change category type
-                    choose_category += 1
-                    available_types = ['TOOL', 'DEVICE']
-                    init_class = available_types[choose_category % len(available_types)]
+            # Iterate through each object type that has bounding boxes
+            for obj_type in configs.OBJECT_WITH_BB:
+                if f'{frame_idx}' not in annotation_results[obj_type]['bb']:
                     continue
                     
-                if user_input == -1:  # Cancel
-                    print("     [!] No category selected. Exiting category selection.")
-                    frame_idx -= 1
-                    break
-                
-                # Handle category selection
-                if utils._handle_category_selection(
-                    user_input, filtered_categories, init_class, args, annotation_results
-                ):
-                    frame_idx -= 1
-                    break
-                else:
+                bbs = annotation_results[obj_type]['bb'].get(f'{frame_idx}', [])
+                if not bbs or bbs == []:
                     continue
+                
+                # Ensure class_names structure exists (list of names, one per instance)
+                if 'class_names' not in annotation_results[obj_type]['bb']:
+                    annotation_results[obj_type]['bb']['class_names'] = [None] * len(bbs)
+                
+                # Iterate through each instance
+                for bb_idx in range(len(bbs)):
+                    # Show current name if already assigned
+                    current_name = None
+                    if bb_idx < len(annotation_results[obj_type]['bb']['class_names']):
+                        current_name = annotation_results[obj_type]['bb']['class_names'][bb_idx]
+                    if current_name:
+                        print(f"     [→] {obj_type} #{bb_idx+1} current name: '{current_name}' (renaming...)")
+                    
+                    choose_category = 0
+                    init_class = obj_type  # Start with the current object type
+                    
+                    while True:
+                        # Create highlighted image for this specific BB
+                        highlighted_base = create_highlighted_image(image_with_object, init_class, bb_idx)
+                        image_with_classes = highlighted_base.copy()
+                        
+                        # Filter categories and get display color
+                        filtered_categories = utils._filter_categories_by_supercategory(
+                            args.annotations['categories'], init_class
+                        )
+                        color = configs.OBJECT_COLORS[init_class]
+                        
+                        # Draw category selection panel with BB indicator
+                        panel_title = f"{init_class} (Instance #{bb_idx+1}/{len(bbs)})"
+                        if current_name:
+                            panel_title += f" [Current: {current_name}]"
+                        metrics = utils._draw_category_selection_panel(
+                            image_with_classes, filtered_categories, 
+                            panel_title, y1, color
+                        )
+                        cv2.imshow(winname, image_with_classes)
+                        
+                        # Get user input
+                        user_input = utils._get_category_input(
+                            winname, image_with_classes, filtered_categories, init_class, metrics
+                        )
+                        
+                        if user_input == -10:  # Change category type
+                            choose_category += 1
+                            available_types = list(configs.OBJECT_WITH_BB)
+                            init_class = available_types[choose_category % len(available_types)]
+                            continue
+                            
+                        if user_input == -1:  # Skip this instance
+                            print(f"     [!] Skipped category selection for {obj_type} instance #{bb_idx+1}")
+                            break
+                        
+                        # Handle category selection for this instance (applies to ALL frames)
+                        # Find category by ID (not by index)
+                        selected_cat = None
+                        for cat in filtered_categories:
+                            if cat['id'] == user_input:
+                                selected_cat = cat
+                                break
+                        
+                        if selected_cat:
+                            action = "Renamed" if current_name else "Assigned"
+                            annotation_results[obj_type]['bb']['class_names'][bb_idx] = selected_cat['name']
+                            print(f"     [✓] {action} '{selected_cat['name']}' to {obj_type} instance #{bb_idx+1} (ALL frames)")
+                            break
+                        elif user_input >= 0:
+                            print(f"     [!] Invalid category ID: {user_input}")
+                            continue
+                        else:
+                            continue
+            
+            # After assigning all class names, go back one frame to re-accept
+            frame_idx = max(0, frame_idx - 1)
+            continue
 
         elif key in (ord('a'), 13, 32, 3):   # ---------  Accept the current BB
             missing_class_name = False
+            
+            # Check if all objects with bounding boxes have class names assigned
             for obj in annotation_results.keys():
-                if annotation_results[obj]['bb']['class_name'] is None and obj in configs.OBJECT_WITH_BB:
-                    print(f"   [!] No category selected for {obj}. ")
-                    missing_class_name = True
-                    # break
+                if obj in configs.OBJECT_WITH_BB:
+                    bbs = annotation_results[obj]['bb'].get(f'{frame_idx}', [])
+                    if bbs and bbs != []:
+                        # Check if class_names exist and are assigned for all instances
+                        class_names = annotation_results[obj]['bb'].get('class_names', [])
+                        if not class_names or len(class_names) < len(bbs) or any(cn is None for cn in class_names[:len(bbs)]):
+                            print(f"   [!] Not all {obj} instances have categories assigned.")
+                            missing_class_name = True
+                            
             if missing_class_name:
                 continue
             else:
@@ -516,14 +595,20 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
                         if not bbs or not segs:
                             continue
 
-                        # class name must be chosen before saving
-                        class_name = annotation_results[obj_name]['bb'].get('class_name')
-                        if class_name is None:
-                            print(f"   [!] No category selected for {obj_name}.")
+                        # Get class names for each instance (stored once, applies to all frames)
+                        class_names = annotation_results[obj_name]['bb'].get('class_names', [])
+                        if not class_names or len(class_names) < len(bbs):
+                            print(f"   [!] Missing category assignments for {obj_name}.")
                             continue
-                        cat_id = args.category_mapping_name_to_id[class_name]
 
-                        for bb, seg in zip(bbs, segs):
+                        # Process each BB with its corresponding class name and segmentation
+                        for bb_idx, (bb, seg) in enumerate(zip(bbs, segs)):
+                            class_name = class_names[bb_idx] if bb_idx < len(class_names) else None
+                            if class_name is None:
+                                print(f"   [!] No category for {obj_name} instance #{bb_idx+1}.")
+                                continue
+                                
+                            cat_id = args.category_mapping_name_to_id[class_name.lower()]
                             _bb = utils.rescale_bbox_x1y1wh(bb, (orig_w, orig_h), new_shape)
                             obj_ann = {
                                 "id": ann_id,
@@ -604,7 +689,7 @@ def run_preview(args, preview_path, annotation_results, new_shape=(640, 360), mi
 
     question_img = orig_frame_img.copy()
     h, w, _ = question_img.shape
-    test = "Remove bbs? (y/n)"
+    test = "discard annotations? (y/n)"
     (tw, th), _ = cv2.getTextSize(test, cv2.FONT_HERSHEY_DUPLEX, 1.9, 3)
     cv2.putText(question_img, test, (w//2 - tw//2, h//6), cv2.FONT_HERSHEY_DUPLEX,
                 1.9, (0, 0, 255), 3, cv2.LINE_AA)

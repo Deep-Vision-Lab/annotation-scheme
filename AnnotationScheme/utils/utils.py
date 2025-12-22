@@ -924,15 +924,15 @@ def find_range(curr_i, n, bit_state=None, range_step=50, total_indices=20):
     # print(f' ------ {bit_state}')
     m = re.search(r'0+', bit_state.to01())
     if m.start() == curr_i and m.end() - m.start() < range_step:
-        return range(m.start(), m.end())
+        return range(m.start(), min(m.end(), n))
     
     if m.end() - m.start() > 0 and curr_i <= m.end() and m.end() <= range_step:
-        return range(curr_i, m.end())
+        return range(curr_i, min(m.end(), n))
 
     else:
         if curr_i + range_step < n:
             return range(curr_i,
-                        curr_i + range_step)  # select_random_indices(range(curr_i, curr_i + range_step), total_indices)
+                        min(curr_i + range_step, n))  # select_random_indices(range(curr_i, curr_i + range_step), total_indices)
         return range(curr_i, n)  # select_random_indices(range(curr_i, n), total_indices)
 
 

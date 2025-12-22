@@ -22,3 +22,5 @@ AnnotationScheme/sam-3d-objects/
 AnnotationScheme/sam-3d-objects/*
 
 AnnotationScheme/utils/__pycache__/*
+results_coco_format/annotations.json
+results_coco_format/*
