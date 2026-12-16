@@ -4,8 +4,8 @@ This repo contains the semi-automatic video annotation pipeline used in our [Mai
 
 
 [![Paper](https://img.shields.io/badge/Paper-PDF-blue.svg)](https://arxiv.org/abs/xxx)
-[![MMTL](https://img.shields.io/badge/MMTL-GitHub-black?logo=github)](https://github.com/AI-Computer-Vision-BGU/MMTL)
 [![Demo](https://img.shields.io/badge/Demo-YouTube-red.svg)](https://youtu.be/your-video)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25305891.svg)](https://doi.org/10.5281/zenodo.25305891)
 
 
 
