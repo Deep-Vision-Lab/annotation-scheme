@@ -1,0 +1,32 @@
+
+cff-version: 1.2.0
+message: "If you use this software, please cite it."
+title: "MAD: Semi-Automated Video Annotation Pipeline"
+type: software
+authors:
+  - family-names: "Naamneh"
+    given-names: "Said"
+  - family-names: "Atamni"
+    given-names: "Nour"
+  - family-names: "Madi"
+    given-names: "Boraq"
+  - family-names: "Amar"
+    given-names: "Islam"
+  - family-names: "Abdallah"
+    given-names: "Loai"
+  - family-names: "El-Sana"
+    given-names: "Jihad"
+repository-code: "https://github.com/Deep-Vision-Lab/annotation-scheme"
+version: "1.0.0"
+abstract: >
+  A SAM2-based semi-automated video annotation pipeline
+  integrating human-in-the-loop verification, temporal
+  mask propagation, corrective re-seeding, and bounding
+  box generation for object detection and segmentation.
+keywords:
+  - Video Annotation
+  - Egocentric Vision
+  - SAM2
+  - Object Detection
+  - Segmentation
+  - Human-in-the-loop
