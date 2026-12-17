@@ -1,0 +1,715 @@
+{
+ "note": "Category ids for annotations.json. Built from the maintenance_dataset.db vocabulary; ids never change, new names are appended. \"hands\" stays id 10.",
+ "categories": [
+  {
+   "id": 0,
+   "name": "screwdriver",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 1,
+   "name": "tapemeasure",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 2,
+   "name": "Claw Hammer",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 3,
+   "name": "electric screwdriver",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 4,
+   "name": "ratchet",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 5,
+   "name": "plier",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 6,
+   "name": "Cross Pein Hammer",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 7,
+   "name": "scissor",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 8,
+   "name": "wrench",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 9,
+   "name": "allen",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 10,
+   "name": "hands",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 11,
+   "name": "adjustable spanner",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 12,
+   "name": "Hand Saw",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 13,
+   "name": "cutting knife",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 14,
+   "name": "End Plier",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 15,
+   "name": "Ruler",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 16,
+   "name": "Bolt Cutter",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 17,
+   "name": "T handle wrench",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 18,
+   "name": "Pipe Wrench",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 19,
+   "name": "Ratchet Pipe Cutter",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 20,
+   "name": "Locking Pliers",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 21,
+   "name": "PC",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 22,
+   "name": "Washing Machine",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 23,
+   "name": "scaffold board",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 24,
+   "name": "Coffe Machine",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 25,
+   "name": "Landline Phone",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 26,
+   "name": "socket",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 27,
+   "name": "Refrigerator",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 28,
+   "name": "Flood Light",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 29,
+   "name": "Laptop",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 30,
+   "name": "Vacuum",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 31,
+   "name": "Microwave",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 32,
+   "name": "Printer",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 33,
+   "name": "Toaster",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 34,
+   "name": "Electric Kettle",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 35,
+   "name": "Car",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 36,
+   "name": "Oven",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 37,
+   "name": "remote control",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 38,
+   "name": "Mouse",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 39,
+   "name": "TV",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 40,
+   "name": "squeezer",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 41,
+   "name": "Engine",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 42,
+   "name": "Clothes Iron",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 43,
+   "name": "monitor",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 44,
+   "name": "Stand Mixer",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 45,
+   "name": "Fan",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 46,
+   "name": "vibratory plate",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 47,
+   "name": "3D Printer",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 48,
+   "name": "Water Dispenser",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 49,
+   "name": "Food Chopper",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 50,
+   "name": "Air Fryer",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 51,
+   "name": "Hand Blender",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 52,
+   "name": "Milk Frother",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 53,
+   "name": "tablet",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 54,
+   "name": "Phone",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 55,
+   "name": "Electronics",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 56,
+   "name": "Electric Razor",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 57,
+   "name": "Electric Lamp",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 58,
+   "name": "Headset",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 59,
+   "name": "Handset",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 60,
+   "name": "keyboard",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 61,
+   "name": "electric plate",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 62,
+   "name": "waffle maker",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 63,
+   "name": "Deep Fryer",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 64,
+   "name": "screen",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 65,
+   "name": "dish washer",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 66,
+   "name": "headphones",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 67,
+   "name": "dishwasher",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 68,
+   "name": "AC",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 69,
+   "name": "electric fan",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 70,
+   "name": "switch",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 71,
+   "name": "calculator",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 72,
+   "name": "Screw",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 73,
+   "name": "Cover",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 74,
+   "name": "Wires",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 75,
+   "name": "Bolt",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 76,
+   "name": "Nail",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 77,
+   "name": "Button",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 78,
+   "name": "power cable",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 79,
+   "name": "Door",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 80,
+   "name": "Drawer",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 81,
+   "name": "Light Switch",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 82,
+   "name": "USB Cable",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 83,
+   "name": "Cable",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 84,
+   "name": "Lid",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 85,
+   "name": "Part",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 86,
+   "name": "Dust Container",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 87,
+   "name": "Tool Box",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 88,
+   "name": "drip tray",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 89,
+   "name": "Jug",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 90,
+   "name": "Power Base",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 91,
+   "name": "Water Tank",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 92,
+   "name": "Refrigerator Door",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 93,
+   "name": "cleaner head",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 94,
+   "name": "tube",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 95,
+   "name": "Handset Cord",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 96,
+   "name": "drip grid",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 97,
+   "name": "Drain Hose",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 98,
+   "name": "Battery Cover",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 99,
+   "name": "Battery",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 100,
+   "name": "Hood",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 101,
+   "name": "Filter",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 102,
+   "name": "Wand",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 103,
+   "name": "Disc Tray",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 104,
+   "name": "filter tray",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 105,
+   "name": "Capsule Holder",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 106,
+   "name": "RAM",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 107,
+   "name": "Attachment",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 108,
+   "name": "Fan",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 109,
+   "name": "Stand Pole",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 110,
+   "name": "screen",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 111,
+   "name": "Ebike Battery",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 112,
+   "name": "Paper Tray",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 113,
+   "name": "Motherboard",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 114,
+   "name": "Speaker",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 115,
+   "name": "Stand",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 116,
+   "name": "Motor Head",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 117,
+   "name": "juicer cone",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 118,
+   "name": "Basket",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 119,
+   "name": "blades",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 120,
+   "name": "Shaver Head",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 121,
+   "name": "Side cover",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 122,
+   "name": "Hinges",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 123,
+   "name": "Roller Ring",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 124,
+   "name": "Turntable Plate",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 125,
+   "name": "touch pad",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 126,
+   "name": "Fuel Cap",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 127,
+   "name": "Grill Plate",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 128,
+   "name": "hose",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 129,
+   "name": "Bowl",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 130,
+   "name": "Keyboard",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 131,
+   "name": "Shelf",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 132,
+   "name": "Cartridge",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 133,
+   "name": "Racks",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 134,
+   "name": "pc fan",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 135,
+   "name": "PCB",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 136,
+   "name": "heater",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 137,
+   "name": "drawer",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 138,
+   "name": "Phillips screwdriver",
+   "supercategory": "TOOL"
+  },
+  {
+   "id": 139,
+   "name": "Front cover",
+   "supercategory": "COMPONENT"
+  },
+  {
+   "id": 140,
+   "name": "thing a",
+   "supercategory": "DEVICE"
+  },
+  {
+   "id": 141,
+   "name": "thing b",
+   "supercategory": "TOOL"
+  }
+ ]
+}

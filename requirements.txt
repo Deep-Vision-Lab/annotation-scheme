@@ -1,0 +1,27 @@
+# Install PyTorch with CUDA first (see README), then:  pip install -r requirements.txt
+
+# web server
+fastapi>=0.110
+uvicorn>=0.30
+pydantic>=2.0
+cryptography>=42          # self-signed certificate for `python -m webapp.serve`
+
+# video and images
+numpy>=1.24
+opencv-python>=4.9
+imageio-ffmpeg>=0.5       # ffmpeg binary used to cut workflow segments
+pillow>=9.4
+
+# SAM2.1 (the segmentanything/ submodule)
+hydra-core>=1.3.2
+iopath>=0.1.10
+tqdm>=4.66
+
+# SAM 3 (the sam3src/ folder) - only needed to use SAM 3
+einops
+ftfy
+regex
+timm>=1.0
+pycocotools
+psutil
+huggingface_hub           # `hf download` of the SAM 3 checkpoint

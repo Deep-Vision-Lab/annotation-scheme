@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Annotator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23161a1e'/%3E%3Ccircle cx='8' cy='8' r='4' fill='%23ff7a1a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+
+<!-- ============ video list ============ -->
+<div id="home" class="home" hidden>
+<header>
+<span class="brand">Annotator</span>
+<span class="grow"></span>
+<button class="pubind" hidden title="Publishing to the cluster. Click for details."></button>
+<label class="mpick small" for="segModel" title="The model a video is segmented with, chosen when you open it for the first time. A video keeps its model; switch it from the video's page.">Model for new videos <select id="segModel"></select></label>
+<span class="muted mono" id="hStatus"></span>
+</header>
+<main class="hwrap">
+<h1>Videos</h1>
+<form class="folder" id="fForm">
+<label class="muted small" for="fPath">Video folder on the server, or a Google Drive folder link (searched with its subfolders)</label>
+<div class="frow"><input id="fPath" spellcheck="false" autocomplete="off" placeholder="D:\\recordings\\session-03   or   https://drive.google.com/drive/folders/…"><button type="submit">Use folder</button><button type="button" id="bData">MAD dataset</button><button type="button" id="bDemo">Demo videos</button></div>
+<div class="sheetrow" id="fSheetRow" hidden><label class="muted small" for="fSheet">Segments sheet: the Google Sheet that splits each workflow video into actions (one row per action)</label>
+<div class="frow"><input id="fSheet" spellcheck="false" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…"></div></div>
+</form>
+<nav class="tabs" aria-label="Video lists"><a href="#" id="tTodo">To annotate</a><a href="#annotated" id="tDone">Annotated <span class="mono" id="nDone"></span></a></nav>
+<div class="pub" id="pubBox" hidden><span id="pubTxt"></span><a class="btn" id="bPubCheck" href="#annotated=local" title="See these videos with their masks, and correct them before publishing">Check them</a><button id="bPub">Publish to cluster…</button></div>
+<div class="next" id="nextBox" hidden></div>
+<p class="muted small" id="fNote"></p>
+<div id="vlist"></div>
+<div id="alist" hidden>
+<div class="abar"><div class="chips" id="aChips" role="group" aria-label="Show"></div><input id="aFind" type="search" placeholder="Find by name, folder or action" spellcheck="false" autocomplete="off" aria-label="Find a video"></div>
+<p class="muted small" id="aNote"></p>
+<div id="arows"></div>
+</div>
+</main>
+</div>
+
+<!-- ============ annotator ============ -->
+<div class="app" id="app" hidden>
+<header>
+<a class="brand" href="#">Annotator</a>
+<span class="crumb" id="crumb"></span>
+<span class="grow"></span>
+<select class="small" id="vModel" aria-label="Segmentation model of this video" title="The model this video is segmented with. Choose the other one to redo its masks with it."></select><span class="muted mono small model" id="model"></span>
+<button class="pubind" hidden title="Publishing to the cluster. Click for details."></button>
+<span class="saved" id="saved" role="status"></span>
+<button id="bUndo" title="Undo (Ctrl+Z)">Undo</button><button id="bRedo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+<button id="bHelp" title="Shortcuts (?)">Keys <kbd>?</kbd></button>
+<button id="bExport" title="COCO records for this frame">Export frame</button>
+<a class="btn" id="bDl" href="#" download>Download JSON</a>
+<label class="chk" title="Also save vis/: the annotated frames with the masks drawn (for checking this video)"><input type="checkbox" id="cVis"> Save vis</label>
+<button class="pri" id="bFinish" title="Save this video's annotations and open the next video">Finish video</button>
+<button id="bNextV" title="Open the next unfinished video without finishing this one (work so far stays saved)">Next video ▸</button>
+<button class="danger" id="bDelV" title="Delete this video (corrupted, not egocentric…): it is removed from the DB and the cluster at the next Publish, and the next video opens">Delete video</button>
+</header>
+<div class="note" id="note"><b>Left-click</b> include point · <b>Right-click</b> exclude point (tells the model where the object ends) · click a point again to remove it · <b>wheel</b> zoom, <b>middle-drag</b> pan, <kbd>0</kbd> reset · <kbd>Enter</kbd> propagate</div>
+
+<aside id="objs" aria-label="Objects">
+<div class="clip">
+<label class="muted small" for="act">Clip action</label>
+<select id="act" title="What happens in this clip (one label for the whole video)"></select>
+<div class="muted small" id="meta"></div>
+</div>
+<div class="ph">Objects <span class="grow"></span><span id="ocount"></span></div>
+<div id="olist"></div>
+<div class="add"><button data-new="TOOL" title="New tool (1)">+ Tool <kbd>1</kbd></button><button data-new="DEVICE" title="New device (2)">+ Device <kbd>2</kbd></button><button data-new="HAND" data-name="left hand" title="Left hand (3)">+ Left hand <kbd>3</kbd></button><button data-new="HAND" data-name="right hand" title="Right hand (4)">+ Right hand <kbd>4</kbd></button><button data-new="COMPONENT" class="wide" title="New component: a part of a tool or device (5)">+ Component <kbd>5</kbd></button></div>
+<div class="fld muted small">Each object keeps one id and one class name for the whole video. <kbd>[</kbd> <kbd>]</kbd> switch object.</div>
+</aside>
+
+<main class="stage">
+<div class="tools" role="toolbar" aria-label="Tools">
+<button data-tool="inc" aria-pressed="true" title="Left-click adds include points (I)">+ Point <kbd>I</kbd></button>
+<button data-tool="exc" aria-pressed="false" title="Left-click adds exclude points (E). Right-click always adds an exclude point.">− Point <kbd>E</kbd></button>
+<button data-tool="box" aria-pressed="false" title="Drag a box (B)">Box <kbd>B</kbd></button>
+<span class="sep"></span>
+<button id="bOv" aria-pressed="true" title="Masks (O)">Masks <kbd>O</kbd></button>
+<button id="bBx" aria-pressed="true" title="Boxes (H)">Boxes <kbd>H</kbd></button>
+<button id="bOut" aria-pressed="false" title="Outline only (L)">Outline <kbd>L</kbd></button>
+<label title="Mask opacity"><input id="op" type="range" min="10" max="90" value="45" aria-label="Mask opacity"></label>
+<span class="grow"></span>
+<button id="bProp" title="Propagate changed objects through the video (Enter). Shift+Enter: forward only.">Propagate ▸ <kbd>Enter</kbd></button>
+</div>
+<div class="view">
+<div class="cv"><canvas id="cv" tabindex="0" aria-label="Current frame with masks. Left-click: include point. Right-click: exclude point."></canvas><div class="hud" id="hud"></div><div class="zoom mono" id="zoom"></div><div class="loading" id="cvl">Loading…</div></div>
+<div class="toast" id="toast" role="status"></div>
+</div>
+</main>
+
+<aside id="side" aria-label="Review">
+<div class="ph">Issues to review <span class="grow"></span><span id="icount"></span></div>
+<div id="ilist"></div>
+<div class="sec">
+<div class="ph">Selected object</div>
+<div class="fld" id="selbox">
+<label class="muted small" for="cname">Class name</label>
+<div class="picker"><input id="cname" autocomplete="off" spellcheck="false" placeholder="Type to search classes"><div class="plist" id="plist" role="listbox"></div></div>
+<dl class="stats"><div><dt>Presence</dt><dd class="mono" id="sS">–</dd></div><div><dt>Area px</dt><dd class="mono" id="sA">–</dd></div><div><dt>Points here</dt><dd class="mono" id="sP">–</dd></div></dl>
+<canvas id="spark" aria-label="Presence score across the video"></canvas>
+<div class="muted small">Presence score (from the video's model) across the video. Dips mark frames where the object is uncertain.</div>
+<div class="row"><button id="bDel" class="danger">Delete object</button></div>
+</div>
+</div>
+</aside>
+
+<section id="tlw" aria-label="Timeline">
+<div class="trans">
+<button id="bPrevI" title="Previous issue (Shift+F)">◂ Issue</button>
+<button id="bPrev" title="Previous frame (←)">◂</button>
+<button id="bPlay" class="pri" style="min-width:74px" title="Play (Space)">Play</button>
+<button id="bNext" title="Next frame (→)">▸</button>
+<button id="bNextI" title="Next issue (F)">Issue ▸ <kbd>F</kbd></button>
+<select id="spd" aria-label="Playback speed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+<span class="ctr mono" id="ctr"></span>
+<span class="grow"></span>
+<button id="bAcc" title="Accept every frame up to the playhead, issues included (A). Ctrl+Z undoes it.">Accept to here <kbd>A</kbd></button>
+<button id="bAccAll" title="Accept every frame that has no open issue">Accept all clean</button>
+<button id="bAccEvery" title="Accept every frame, including frames with open issues (those issues are dismissed). Ctrl+Z undoes it.">Accept all</button>
+<span class="prog"><span class="pbar"><i id="pb"></i></span><span class="mono" id="ptx"></span></span>
+</div>
+<div class="tlbox"><canvas id="tl" aria-label="Timeline: one track per object, issues in orange, review row at the bottom; drag to scrub"></canvas></div>
+</section>
+</div>
+
+<div class="modal" id="mPub" role="dialog" aria-modal="true" aria-labelledby="mPubT"><div class="mbox wide"><h2 id="mPubT">Publish to the cluster <span class="grow"></span><button data-close id="bPubClose">Close</button></h2>
+<div class="mbody" id="pubBody"></div>
+<div class="mfoot" id="pubFoot" hidden><label class="chk"><input type="checkbox" id="cLabels" checked> Also write the annotated labels to the DB (action, tool, device, component, hands) where they differ</label><span class="grow"></span><button class="pri" id="bPubGo">Publish</button></div>
+</div></div>
+<div class="modal" id="mDel" role="dialog" aria-modal="true" aria-labelledby="mDelT"><div class="mbox"><h2 id="mDelT">Delete this video? <span class="grow"></span><button data-close>Cancel</button></h2>
+<div class="mbody">
+<p style="margin:0 0 10px"><b id="delName"></b></p>
+<p class="muted small" id="delWhat" style="margin:0 0 12px"></p>
+<div class="delr" role="radiogroup" aria-label="Reason">
+<label class="chk"><input type="radio" name="delR" value="corrupted" checked> Corrupted (does not play, broken frames)</label>
+<label class="chk"><input type="radio" name="delR" value="not egocentric"> Not egocentric</label>
+<label class="chk"><input type="radio" name="delR" value="other"> Other: <input id="delOther" placeholder="why" spellcheck="false" autocomplete="off"></label>
+</div>
+</div>
+<div class="mfoot"><span class="grow"></span><button data-close>Cancel</button><button class="danger" id="bDelGo">Delete and open the next video</button></div>
+</div></div>
+<div class="modal" id="mOld" role="dialog" aria-modal="true" aria-labelledby="oTitle"><div class="mbox ov"><h2><span id="oTitle"></span><span class="grow"></span><span class="muted small">view only · <kbd>←</kbd> <kbd>→</kbd> <kbd>Space</kbd></span><button data-close>Close</button></h2>
+<div class="mbody">
+<div class="muted small" id="oMeta"></div>
+<div class="oimg"><img id="oImg" alt="Annotated frame with its polygons"><div class="oload" id="oLoad">Loading…</div></div>
+<div class="otrans"><button id="oPrev" title="Previous frame (←)">◂</button><button id="oPlay" class="pri" style="min-width:74px">Play</button><button id="oNext" title="Next frame (→)">▸</button><input type="range" id="oSlider" min="0" max="0" value="0" aria-label="Annotated frame"><span class="mono small" id="oCtr"></span></div>
+<div class="olegend small" id="oLegend"></div>
+</div></div></div>
+<div class="modal" id="mExp" role="dialog" aria-modal="true" aria-labelledby="mExpT"><div class="mbox"><h2 id="mExpT">COCO records for this frame <span class="grow"></span><button id="bCopy">Copy</button><button data-close>Close</button></h2><div class="mbody"><p class="muted" style="margin:0 0 10px">Coordinates are in the video's original resolution. Long polygons are shortened in this view; the download and the export on Finish contain them in full.</p><pre id="expPre"></pre></div></div></div>
+<div class="modal" id="mHelp" role="dialog" aria-modal="true" aria-labelledby="mHelpT"><div class="mbox"><h2 id="mHelpT">Mouse and keyboard <span class="grow"></span><button data-close>Close</button></h2><div class="mbody"><div class="keys">
+<kbd>Left-click</kbd><span>Include point on the selected object (with the − Point tool: exclude point)</span>
+<kbd>Right-click</kbd><span>Exclude point: marks background so the model stops the mask at the object's edge</span>
+<kbd>Shift+click</kbd><span>Exclude point (for trackpads)</span>
+<kbd>Click a point</kbd><span>Remove that point</span>
+<kbd>Wheel · middle-drag</kbd><span>Zoom at the cursor · pan. <kbd>0</kbd> resets the view</span>
+<kbd>Enter</kbd><span>Propagate changed objects in both directions (Shift+Enter: forward only)</span>
+<kbd>Backspace · Esc</kbd><span>Remove the last point · all points of the selected object on this frame</span>
+<kbd>I · E · B</kbd><span>Include · exclude · box tool</span>
+<kbd>1 · 2</kbd><span>New tool · new device</span>
+<kbd>3 · 4</kbd><span>Left hand · right hand (selects it if it already exists; press again to add another)</span>
+<kbd>5</kbd><span>New component (a part of a tool or device; type its name once, it is offered on later videos)</span>
+<kbd>[ · ]</kbd><span>Previous / next object</span>
+<kbd>Space</kbd><span>Play / pause</span>
+<kbd>← →</kbd><span>Previous / next frame (Shift: 10 frames)</span>
+<kbd>F · Shift+F</kbd><span>Next / previous issue</span>
+<kbd>A</kbd><span>Accept every frame up to the playhead, issues included</span>
+<kbd>D</kbd><span>Dismiss the selected issue</span>
+<kbd>O · H · L</kbd><span>Masks · boxes · outline only</span>
+<kbd>Ctrl+Z</kbd><span>Undo (Ctrl+Shift+Z redo). Propagations can be undone too.</span>
+</div></div></div></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

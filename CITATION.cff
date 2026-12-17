@@ -17,16 +17,18 @@ authors:
   - family-names: "El-Sana"
     given-names: "Jihad"
 repository-code: "https://github.com/Deep-Vision-Lab/annotation-scheme"
-version: "1.0.0"
+version: "1.1.0"
+date-released: "2026-12-17"
 abstract: >
-  A SAM2-based semi-automated video annotation pipeline
-  integrating human-in-the-loop verification, temporal
-  mask propagation, corrective re-seeding, and bounding
-  box generation for object detection and segmentation.
+  A semi-automated video annotation pipeline (SAM 2.1 and SAM 3)
+  with a web interface, integrating human-in-the-loop verification,
+  temporal mask propagation, automatic review flags, corrective
+  re-seeding, and COCO export for object detection and segmentation.
 keywords:
   - Video Annotation
   - Egocentric Vision
   - SAM2
+  - SAM3
   - Object Detection
   - Segmentation
   - Human-in-the-loop

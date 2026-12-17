@@ -1,26 +1,44 @@
-segmmentanything/checkpoints/*
-AnnotationScheme/orginizator.py
-AnnotationScheme/results_coco_format
-.DS_Store
-__pycache__/annotation_results/
-annotation_results/
-*.py[cod]
-results_coco_format/images/
-.DS_Store
-results_coco_format/*.pkl
+# Python
 __pycache__/
 *.py[cod]
-demo_data/**/*.MP4
+.venv/
+venv/
 
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local settings of the web annotator (see annot.env.example)
+annot.env
+
+# Web annotator data: extracted frames, the SQLite database, exports
+webapp_data/
+
+# Model weights (download them, see README)
+checkpoints/
+segmentanything/checkpoints/*.pt
+# SAM 3 dependencies installed with pip --target (optional; use requirements.txt)
+sam3src/_deps/
+
+# Videos: only the sample clip is in the repo
+demo_data/*
+!demo_data/sample/
+
+# The v1.0 desktop tool and its outputs (kept in the v1.0 branch)
+AnnotationScheme/
+annotation_results/
+results_coco_format/
 NewMaintenanceDataset_*/
+requirments.txt
+
+# Local notes and development material
+docs/superpowers/
+docs/ui_prototype/
+.superpowers/
+benchmarks/
+RUN.md
 ANNOTATION_SCHEME_DOCUMENTATION.md
 OPTIMIZATION_RECOMMENDATIONS.md
-
-AnnotationScheme/utils/__pycache__
-AnnotationScheme/utils/__pycache__/*
-AnnotationScheme/sam-3d-objects/
-AnnotationScheme/sam-3d-objects/*
-
-AnnotationScheme/utils/__pycache__/*
-results_coco_format/annotations.json
-results_coco_format/*
+OPTIMIZATION_RECOMMENDATIONS_v2.md
